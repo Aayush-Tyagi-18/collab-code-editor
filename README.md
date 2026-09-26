@@ -1,5 +1,9 @@
 # Global Collaborative Coding Environment (v1)
 
+🔗 **Live demo:** https://collab-code-editor-six.vercel.app
+(hosted on Vercel; the sync server runs on Render's free tier, so if it's
+been idle a while the first connection may take 30–60s to wake up)
+
 A browser-based editor where multiple people can edit the same code in
 real time, see each other's cursors, and run the code in a sandboxed
 iframe. This is the v1 scope: single JS file, no auth, no persistence.
@@ -39,6 +43,22 @@ npm run dev
 Open the same URL in two browser tabs (or add `?room=my-room` to the
 URL to pick a specific room) — typing in one tab should appear in the
 other instantly, with a colored cursor showing who's typing where.
+
+## Deployment
+
+This is deployed as two independent services:
+
+- **Server** (`server/`) → Render, as a Web Service (`npm install` /
+  `npm start`). Public URL becomes the WebSocket endpoint at
+  `wss://<render-url>`.
+- **Client** (`client/`) → Vercel, as a static Vite build
+  (`npm run build`, output `dist`). A `client/.env.production` file sets
+  `VITE_WS_URL` to the Render server's `wss://` URL so the production
+  build points at the live server instead of `localhost:1234`.
+
+Render's free tier spins the server down after inactivity, so the first
+request after idle time triggers a cold start (~30-60s) before it's
+reachable — expected behavior, not a bug.
 
 ## What's new in this version
 
