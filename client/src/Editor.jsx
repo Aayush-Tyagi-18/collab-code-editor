@@ -24,7 +24,8 @@ export default function Editor({ ytext, awareness, userColor }) {
         yCollab(ytext, awareness, { undoManager: new Y.UndoManager(ytext) }),
         EditorView.theme({
           '&': { height: '100%', fontSize: '14px' },
-          '.cm-scroller': { fontFamily: 'ui-monospace, Menlo, monospace' }
+          '.cm-scroller': { fontFamily: 'ui-monospace, Menlo, monospace' },
+          '.cm-cursor, .cm-cursor-primary': { borderLeftColor: '#ffffff', borderLeftWidth: '2px' }
         })
       ]
     });

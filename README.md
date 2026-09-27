@@ -74,7 +74,7 @@ reachable — expected behavior, not a bug.
   and `Room` (the old editor screen, now `Room.jsx`) based on session
   state.
 
-## Known limitations (be upfront about these in interviews — they're good discussion points)
+## Known limitations
 
 - **No real auth** — names are self-reported in the lobby, not verified.
   Anyone with the room code can join.
