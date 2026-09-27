@@ -25,6 +25,7 @@ export default function Editor({ ytext, awareness, userColor }) {
         EditorView.theme({
           '&': { height: '100%', fontSize: '14px' },
           '.cm-scroller': { fontFamily: 'ui-monospace, Menlo, monospace' },
+          '.cm-content': { caretColor: '#ffffff' },
           '.cm-cursor, .cm-cursor-primary': { borderLeftColor: '#ffffff', borderLeftWidth: '2px' }
         })
       ]
