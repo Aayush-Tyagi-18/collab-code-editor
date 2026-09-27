@@ -1,3 +1,4 @@
+import VoicePanel from './VoicePanel.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
@@ -54,6 +55,7 @@ export default function Room({ room, user, onLeave }) {
             </span>
           ))}
         </div>
+        {provider && <VoicePanel awareness={provider.awareness} user={user} />}
       </header>
 
       <main className="main">
