@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { font-family: 'Inter', -apple-system, Segoe UI, Roboto, sans-serif; background: #1e1e1e; color: #ddd; }
+body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #1e1e1e; color: #ddd; }
 
 .app { display: flex; flex-direction: column; height: 100vh; }
 
@@ -43,173 +43,38 @@ body { font-family: 'Inter', -apple-system, Segoe UI, Roboto, sans-serif; backgr
 }
 
 .lobby {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: #0b0f14;
-  background-image: radial-gradient(circle at 50% 0%, #131a24 0%, #0b0f14 60%);
-  padding-bottom: 28px; /* leave room for the fixed status bar */
-  transition: filter 0.4s ease;
+  height: 100vh; display: flex; align-items: center; justify-content: center;
+  background: #1e1e1e;
 }
-.lobby--egg { filter: hue-rotate(180deg) saturate(1.4); }
-
-.lobby-window {
-  width: 380px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #131920;
-  border: 1px solid #232b36;
-  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6);
+.lobby-card {
+  background: #252526; border: 1px solid #333; border-radius: 10px;
+  padding: 32px; width: 360px;
 }
-
-.lobby-tabbar {
-  display: flex;
-  background: #0e1319;
-  border-bottom: 1px solid #232b36;
-  padding: 0 4px;
-}
-.lobby-tab {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 16px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12px;
-  color: #8b96a5;
-  background: #131920;
-  border-top: 2px solid #7aa2f7;
-}
-.lobby-tab-dot { width: 6px; height: 6px; border-radius: 50%; background: #e0af68; }
-
-.lobby-body { padding: 32px 28px 26px; }
-
-.lobby-hero { margin-bottom: 28px; }
-.lobby-logo {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-weight: 700;
-  font-size: 30px;
-  color: #cdd6e0;
-  letter-spacing: -0.01em;
-  min-height: 36px;
-}
-.lobby-caret {
-  display: inline-block;
-  width: 10px;
-  height: 26px;
-  margin-left: 2px;
-  background: #7aa2f7;
-  vertical-align: -4px;
-  animation: lobby-blink 1s steps(1) infinite;
-}
-@keyframes lobby-blink { 50% { opacity: 0; } }
-.lobby-tagline {
-  margin: 6px 0 0;
-  font-family: 'Inter', sans-serif;
-  font-size: 13px;
-  color: #6b7686;
-}
-
-.lobby-label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-  color: #8b96a5;
-  margin-bottom: 20px;
-}
+.lobby-card h1 { font-size: 18px; margin: 0 0 20px; }
+.lobby-label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #aaa; margin-bottom: 18px; }
 .lobby input {
-  background: #0e1319;
-  border: 1px solid #2a3340;
-  color: #cdd6e0;
-  border-radius: 5px;
-  padding: 9px 11px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 13px;
-  margin-top: 2px;
-  outline: none;
-  transition: border-color 0.15s ease;
+  background: #1e1e1e; border: 1px solid #444; color: #eee; border-radius: 4px;
+  padding: 8px 10px; font-size: 14px; margin-top: 4px;
 }
-.lobby input:focus { border-color: #7aa2f7; }
-
-.lobby-actions { display: flex; flex-direction: column; gap: 12px; }
-.lobby-primary {
-  background: #7aa2f7;
-  color: #0b0f14;
-  border: none;
-  padding: 11px;
-  border-radius: 5px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-weight: 500;
-  font-size: 13px;
-  cursor: pointer;
-  transition: transform 0.08s ease, background 0.15s ease;
+.lobby-actions { display: flex; flex-direction: column; gap: 10px; }
+.lobby button.primary {
+  background: #0e639c; color: white; border: none; padding: 10px; border-radius: 4px;
+  font-size: 14px; cursor: pointer;
 }
-.lobby-primary:hover { background: #8dafff; }
-.lobby-primary:active { transform: scale(0.98); }
-
-.lobby-rule {
-  font-family: 'Inter', sans-serif;
-  font-size: 11px;
-  color: #4a5568;
-  text-align: center;
-  margin: 2px 0;
-}
+.lobby-divider { font-size: 11px; color: #777; text-align: center; margin: 4px 0; }
 .lobby-join-row { display: flex; gap: 8px; }
 .lobby-join-row input { flex: 1; }
 .lobby-join-row button {
-  background: #1a2129;
-  color: #cdd6e0;
-  border: 1px solid #2a3340;
-  border-radius: 5px;
-  padding: 0 16px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 13px;
-  cursor: pointer;
-  transition: transform 0.08s ease;
+  background: #333; color: #eee; border: 1px solid #444; border-radius: 4px;
+  padding: 0 14px; cursor: pointer;
 }
-.lobby-join-row button:active { transform: scale(0.98); }
-.lobby-join-row button:disabled { opacity: 0.4; cursor: default; }
-
-.lobby-recent { margin-top: 22px; display: flex; flex-direction: column; gap: 2px; }
-.lobby-log-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  background: none;
-  border: none;
-  padding: 6px 4px;
-  border-radius: 4px;
-  cursor: pointer;
-  text-align: left;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  transition: background 0.12s ease;
+.lobby-join-row button:disabled { opacity: 0.5; cursor: default; }
+.recent-rooms { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 6px; }
+.recent-room-chip {
+  background: #333; color: #ddd; border: 1px solid #444; border-radius: 12px;
+  padding: 4px 10px; font-size: 12px; cursor: pointer;
 }
-.lobby-log-row:hover { background: #1a2129; }
-.lobby-log-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-.lobby-log-hash { color: #cdd6e0; font-size: 13px; }
-.lobby-log-time { color: #4a5568; font-size: 11px; margin-left: auto; }
-
-.lobby-statusbar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 26px;
-  background: #1a3a6b;
-  color: #dbe6f7;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 14px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-}
-.lobby-status-branch { flex-shrink: 0; }
-.lobby-status-fact { opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lobby-status-enc { margin-left: auto; flex-shrink: 0; opacity: 0.7; }
-
+.recent-room-chip:hover { background: #3a3a3a; }
 .voice-panel { display: flex; align-items: center; gap: 8px; margin-left: 12px; }
 .voice-join-btn, .voice-controls button {
   background: #333; color: #eee; border: 1px solid #444; border-radius: 4px;
@@ -220,9 +85,3 @@ body { font-family: 'Inter', -apple-system, Segoe UI, Roboto, sans-serif; backgr
 .voice-participants { display: flex; gap: 4px; margin-left: 6px; }
 .voice-chip { padding: 2px 8px; border-radius: 10px; font-size: 11px; color: #111; font-weight: 600; }
 .voice-media-tiles { display: flex; gap: 6px; position: absolute; top: 50px; right: 16px; z-index: 10; }
-
-.lang-select {
-  background: #333; color: #eee; border: 1px solid #444; border-radius: 4px;
-  padding: 4px 8px; font-size: 12px; cursor: pointer;
-}
-.sandbox-toolbar .stop-btn { background: #5c2b2b; }
