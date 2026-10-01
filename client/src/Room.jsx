@@ -1,3 +1,4 @@
+import ChatPanel from './ChatPanel.jsx';
 import VoicePanel from './VoicePanel.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
 import * as Y from 'yjs';
@@ -35,6 +36,7 @@ export default function Room({ room, user, onLeave }) {
   }, [room, ydoc, user]);
 
   const ytext = useMemo(() => ydoc.getText('code'), [ydoc]);
+  const ychat = useMemo(() => ydoc.getArray('chat'), [ydoc]);
 
   return (
     <div className="app">
@@ -66,6 +68,7 @@ export default function Room({ room, user, onLeave }) {
         )}
         <Sandbox ytext={ytext} />
       </main>
+      <ChatPanel ychat={ychat} user={user} />
     </div>
   );
 }
