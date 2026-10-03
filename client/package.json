@@ -18,7 +18,10 @@
     "@codemirror/state": "^6.4.1",
     "@codemirror/view": "^6.34.1",
     "codemirror": "^6.0.1",
-    "peerjs": "^1.5.2"
+    "peerjs": "^1.5.2",
+    "@codemirror/language": "^6.12.4",
+    "@lezer/highlight": "^1.2.5",
+    "canvas-confetti": "^1.9.4"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",

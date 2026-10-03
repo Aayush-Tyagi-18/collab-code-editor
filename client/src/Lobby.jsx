@@ -1,11 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import confetti from 'canvas-confetti';
+import Mascot from './Mascot.jsx';
 
-const COLORS = ['#e57373', '#64b5f6', '#81c784', '#ffb74d', '#ba68c8', '#4db6ac'];
-const RECENT_ROOMS_KEY = 'collab-recent-rooms';
+const RECENT_ROOMS_KEY = 'collab-recent-rooms-v2';
+const NAME_KEY = 'collab-last-name';
 
-function randomRoomId() {
-  return Math.random().toString(36).slice(2, 8);
-}
+const KONAMI = [
+  'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown',
+  'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'
+];
+
+// A genuinely colorful palette -- not one accent dressed up, several
+// distinct hues doing real work (user colors, confetti, room dots).
+const COLORS = ['#FF6B5B', '#FFD166', '#06D6A0', '#F15BB5', '#4EA8DE', '#9B5DE5'];
 
 function loadRecentRooms() {
   try {
@@ -16,52 +23,103 @@ function loadRecentRooms() {
 }
 
 function saveRecentRoom(room) {
-  const rooms = loadRecentRooms().filter((r) => r !== room);
-  rooms.unshift(room);
+  const rooms = loadRecentRooms().filter((r) => r.room !== room);
+  rooms.unshift({ room, at: Date.now() });
   localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(rooms.slice(0, 5)));
 }
 
+function timeAgo(ts) {
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return 'just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
+}
+
+function randomRoomId() {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789'; // no ambiguous chars
+  return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
+
+function celebrate() {
+  confetti({
+    particleCount: 70,
+    spread: 65,
+    startVelocity: 38,
+    origin: { x: 0.5, y: 0.68 },
+    colors: COLORS,
+    scalar: 0.9,
+    ticks: 160
+  });
+}
+
 export default function Lobby({ onEnter }) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) || '');
   const [roomInput, setRoomInput] = useState('');
   const [recentRooms, setRecentRooms] = useState([]);
+  const [egg, setEgg] = useState(false);
+  const konamiPos = useRef(0);
 
   useEffect(() => {
     setRecentRooms(loadRecentRooms());
   }, []);
 
-  const enterRoom = (room) => {
-    const trimmedName = name.trim() || `Guest-${Math.floor(Math.random() * 1000)}`;
+  // A small reward for anyone who still has this memorized.
+  useEffect(() => {
+    const onKey = (e) => {
+      konamiPos.current = e.key === KONAMI[konamiPos.current] ? konamiPos.current + 1 : 0;
+      if (konamiPos.current === KONAMI.length) {
+        konamiPos.current = 0;
+        setEgg(true);
+        celebrate();
+        setTimeout(() => setEgg(false), 4000);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const enterRoom = (room, { withConfetti } = {}) => {
+    const trimmedName = name.trim() || `guest-${Math.floor(Math.random() * 1000)}`;
     const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+    localStorage.setItem(NAME_KEY, trimmedName);
     saveRecentRoom(room);
-    onEnter({ room, user: { name: trimmedName, color } });
+    if (withConfetti) celebrate();
+    setTimeout(() => onEnter({ room, user: { name: trimmedName, color } }), withConfetti ? 280 : 0);
   };
 
-  const handleCreate = () => enterRoom(randomRoomId());
+  const handleCreate = () => enterRoom(randomRoomId(), { withConfetti: true });
   const handleJoin = () => {
     if (roomInput.trim()) enterRoom(roomInput.trim());
   };
 
   return (
-    <div className="lobby">
+    <div className={`lobby ${egg ? 'lobby--egg' : ''}`}>
       <div className="lobby-card">
-        <h1>Collab Code Environment</h1>
+        <div className="lobby-hero">
+          <Mascot />
+          <div className="lobby-wordmark">collab</div>
+          <p className="lobby-tagline">Jump in and build something together.</p>
+        </div>
+
         <label className="lobby-label">
           Your name
           <input
             type="text"
             placeholder="e.g. Jamie"
             value={name}
+            maxLength={24}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
 
         <div className="lobby-actions">
-          <button className="primary" onClick={handleCreate}>
-            + Create new room
+          <button className="lobby-primary" onClick={handleCreate}>
+            Start a room
           </button>
 
-          <div className="lobby-divider">or join one</div>
+          <div className="lobby-rule">or join one</div>
 
           <div className="lobby-join-row">
             <input
@@ -78,11 +136,13 @@ export default function Lobby({ onEnter }) {
         </div>
 
         {recentRooms.length > 0 && (
-          <div className="recent-rooms">
-            <div className="lobby-divider">recent rooms</div>
-            {recentRooms.map((r) => (
-              <button key={r} className="recent-room-chip" onClick={() => enterRoom(r)}>
-                {r}
+          <div className="lobby-recent">
+            <div className="lobby-rule">recent</div>
+            {recentRooms.map((r, i) => (
+              <button key={r.room} className="lobby-log-row" onClick={() => enterRoom(r.room)}>
+                <span className="lobby-log-dot" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
+                <span className="lobby-log-hash">{r.room}</span>
+                <span className="lobby-log-time">{timeAgo(r.at)}</span>
               </button>
             ))}
           </div>
