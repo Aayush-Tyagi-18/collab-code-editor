@@ -28,6 +28,16 @@ function saveRecentRoom(room) {
   localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(rooms.slice(0, 5)));
 }
 
+function removeRecentRoom(room) {
+  const rooms = loadRecentRooms().filter((r) => r.room !== room);
+  localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(rooms));
+  return rooms;
+}
+
+function clearRecentRooms() {
+  localStorage.removeItem(RECENT_ROOMS_KEY);
+}
+
 function timeAgo(ts) {
   const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
   if (diffMin < 1) return 'just now';
@@ -92,6 +102,16 @@ export default function Lobby({ onEnter }) {
     saveRecentRoom(room);
     if (withConfetti) celebrate();
     setTimeout(() => onEnter({ room, user: { name: trimmedName, color } }), withConfetti ? 280 : 0);
+  };
+
+  const handleRemoveRoom = (e, room) => {
+    e.stopPropagation(); // don't trigger the row's own onClick (join)
+    setRecentRooms(removeRecentRoom(room));
+  };
+
+  const handleClearAll = () => {
+    clearRecentRooms();
+    setRecentRooms([]);
   };
 
   const handleCreate = () => enterRoom(randomRoomId(), { withConfetti: true });
@@ -166,12 +186,20 @@ export default function Lobby({ onEnter }) {
 
         {recentRooms.length > 0 && (
           <div className="lobby-recent">
-            <div className="lobby-rule">recent</div>
+            <div className="lobby-recent-header">
+              <span className="lobby-rule">recent</span>
+              <button className="lobby-clear-all" onClick={handleClearAll}>
+                clear
+              </button>
+            </div>
             {recentRooms.map((r, i) => (
               <button key={r.room} className="lobby-log-row" onClick={() => enterRoom(r.room)}>
                 <span className="lobby-log-dot" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
                 <span className="lobby-log-hash">{r.room}</span>
                 <span className="lobby-log-time">{timeAgo(r.at)}</span>
+                <span className="lobby-log-remove" onClick={(e) => handleRemoveRoom(e, r.room)} title="Remove">
+                  ×
+                </span>
               </button>
             ))}
           </div>

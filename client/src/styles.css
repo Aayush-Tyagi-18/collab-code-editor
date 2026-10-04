@@ -349,3 +349,27 @@ button { font-family: inherit; }
   font-size: 12px;
   color: var(--coral);
 }
+
+.lobby-recent-header { display: flex; align-items: center; justify-content: space-between; }
+.lobby-clear-all {
+  background: none;
+  border: none;
+  color: var(--text-faint);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+  transition: color 0.15s ease;
+}
+.lobby-clear-all:hover { color: var(--coral); }
+
+.lobby-log-remove {
+  color: var(--text-faint);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.lobby-log-row:hover .lobby-log-remove { opacity: 1; }
+.lobby-log-remove:hover { color: var(--coral); background: rgba(255, 107, 91, 0.12); }
