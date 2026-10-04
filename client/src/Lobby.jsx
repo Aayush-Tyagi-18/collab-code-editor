@@ -42,6 +42,9 @@ function randomRoomId() {
   return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 }
 
+// ws://host -> http://host, wss://host -> https://host
+const HTTP_URL = (import.meta.env.VITE_WS_URL || 'ws://localhost:1234').replace(/^ws/, 'http');
+
 function celebrate() {
   confetti({
     particleCount: 70,
@@ -59,6 +62,8 @@ export default function Lobby({ onEnter }) {
   const [roomInput, setRoomInput] = useState('');
   const [recentRooms, setRecentRooms] = useState([]);
   const [egg, setEgg] = useState(false);
+  const [joinError, setJoinError] = useState('');
+  const [checking, setChecking] = useState(false);
   const konamiPos = useRef(0);
 
   useEffect(() => {
@@ -90,8 +95,28 @@ export default function Lobby({ onEnter }) {
   };
 
   const handleCreate = () => enterRoom(randomRoomId(), { withConfetti: true });
-  const handleJoin = () => {
-    if (roomInput.trim()) enterRoom(roomInput.trim());
+
+  const handleJoin = async () => {
+    const room = roomInput.trim();
+    if (!room) return;
+    setJoinError('');
+    setChecking(true);
+    try {
+      const res = await fetch(`${HTTP_URL}/room-exists?room=${encodeURIComponent(room)}`);
+      const data = await res.json();
+      if (!data.exists) {
+        setJoinError("That room doesn't exist yet — check the code, or start a new one.");
+        setChecking(false);
+        return;
+      }
+      enterRoom(room);
+    } catch {
+      // If the check itself fails (server down, network hiccup), don't
+      // block joining — fail open rather than stranding the person.
+      enterRoom(room);
+    } finally {
+      setChecking(false);
+    }
   };
 
   return (
@@ -126,13 +151,17 @@ export default function Lobby({ onEnter }) {
               type="text"
               placeholder="room code"
               value={roomInput}
-              onChange={(e) => setRoomInput(e.target.value)}
+              onChange={(e) => {
+                setRoomInput(e.target.value);
+                if (joinError) setJoinError('');
+              }}
               onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
             />
-            <button onClick={handleJoin} disabled={!roomInput.trim()}>
-              Join
+            <button onClick={handleJoin} disabled={!roomInput.trim() || checking}>
+              {checking ? 'Checking…' : 'Join'}
             </button>
           </div>
+          {joinError && <p className="lobby-error">{joinError}</p>}
         </div>
 
         {recentRooms.length > 0 && (

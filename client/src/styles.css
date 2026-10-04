@@ -344,3 +344,8 @@ button { font-family: inherit; }
 }
 .lang-pill:hover { color: var(--text); }
 .lang-pill--active { background: var(--sun); color: #2a1f05; }
+.lobby-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--coral);
+}
