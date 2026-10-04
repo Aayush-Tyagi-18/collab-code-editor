@@ -21,7 +21,8 @@
     "peerjs": "^1.5.2",
     "@codemirror/language": "^6.12.4",
     "@lezer/highlight": "^1.2.5",
-    "canvas-confetti": "^1.9.4"
+    "canvas-confetti": "^1.9.4",
+    "@codemirror/lang-python": "^6.2.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",

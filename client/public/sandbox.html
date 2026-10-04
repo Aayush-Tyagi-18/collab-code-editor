@@ -1,0 +1,113 @@
+<!doctype html>
+<html>
+  <body>
+    <script>
+      // Loaded inside <iframe sandbox="allow-scripts"> WITHOUT allow-same-origin,
+      // so this page has an opaque origin: no cookies, no localStorage, no
+      // access to the parent page. Code runs inside a Web Worker here. If a
+      // run hangs, the parent just reloads this iframe, which kills it.
+
+      function jsWorkerMain() {
+        const fmt = (v) => {
+          if (typeof v === 'string') return v;
+          try {
+            const s = JSON.stringify(v, null, 2);
+            return s === undefined ? String(v) : s;
+          } catch (e) {
+            return String(v);
+          }
+        };
+        self.onmessage = async (e) => {
+          const out = [];
+          const push = (...a) => out.push(a.map(fmt).join(' '));
+          console.log = push;
+          console.info = push;
+          console.debug = push;
+          console.warn = (...a) => push('[warn]', ...a);
+          console.error = (...a) => push('[error]', ...a);
+          try {
+            const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+            const result = await new AsyncFunction(e.data.code)();
+            if (result !== undefined) push('=>', result);
+            self.postMessage({ type: 'done', ok: true, output: out.join('\n') });
+          } catch (err) {
+            self.postMessage({
+              type: 'done',
+              ok: false,
+              output: out.join('\n'),
+              error: String((err && err.message) || err)
+            });
+          }
+        };
+      }
+
+      function pyWorkerMain() {
+        const BASE = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
+        importScripts(BASE + 'pyodide.js');
+        const ready = loadPyodide({ indexURL: BASE });
+        self.postMessage({ type: 'status', text: 'Loading Python runtime (first run only, ~10 MB)…' });
+        self.onmessage = async (e) => {
+          const pyodide = await ready;
+          const out = [];
+          pyodide.setStdout({ batched: (s) => out.push(s) });
+          pyodide.setStderr({ batched: (s) => out.push(s) });
+          const globals = pyodide.globals.get('dict')();
+          try {
+            await pyodide.runPythonAsync(e.data.code, { globals });
+            self.postMessage({ type: 'done', ok: true, output: out.join('\n') });
+          } catch (err) {
+            self.postMessage({
+              type: 'done',
+              ok: false,
+              output: out.join('\n'),
+              error: String((err && err.message) || err)
+            });
+          } finally {
+            globals.destroy();
+          }
+        };
+      }
+
+      const workerUrl = (fn) =>
+        URL.createObjectURL(new Blob(['(' + fn.toString() + ')()'], { type: 'text/javascript' }));
+
+      let pyWorker = null;
+
+      function reply(msg) {
+        parent.postMessage(msg, '*');
+      }
+
+      function runInWorker(worker, id, code, oneShot) {
+        worker.onmessage = (e) => {
+          const d = e.data || {};
+          if (d.type === 'status') return reply({ type: 'status', id, text: d.text });
+          reply({ type: 'done', id, ok: d.ok, output: d.output, error: d.error });
+          if (oneShot) worker.terminate();
+        };
+        worker.onerror = (e) => {
+          reply({ type: 'done', id, ok: false, output: '', error: e.message || 'Worker failed to start' });
+          if (oneShot) worker.terminate();
+        };
+        worker.postMessage({ code });
+      }
+
+      window.addEventListener('message', (e) => {
+        if (e.source !== parent) return;
+        const { type, id, language, code } = e.data || {};
+        if (type !== 'run') return;
+        try {
+          if (language === 'javascript') {
+            runInWorker(new Worker(workerUrl(jsWorkerMain)), id, code, true);
+          } else if (language === 'python') {
+            pyWorker = pyWorker || new Worker(workerUrl(pyWorkerMain));
+            runInWorker(pyWorker, id, code, false);
+          } else {
+            reply({ type: 'done', id, ok: false, output: '', error: 'Unsupported language: ' + language });
+          }
+        } catch (err) {
+          reply({ type: 'done', id, ok: false, output: '', error: String((err && err.message) || err) });
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -5,14 +5,20 @@ import Editor from './Editor.jsx';
 import Sandbox from './Sandbox.jsx';
 import VoicePanel from './VoicePanel.jsx';
 import ChatPanel from './ChatPanel.jsx';
+import { LANGUAGES, DEFAULT_LANGUAGE, getLanguage } from './languages.js';
 
 const SERVER_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
 
 export default function Room({ room, user, onLeave }) {
   const ydoc = useMemo(() => new Y.Doc(), [room]);
+  const ytext = useMemo(() => ydoc.getText('code'), [ydoc]);
+  const ychat = useMemo(() => ydoc.getArray('chat'), [ydoc]);
+  const ymeta = useMemo(() => ydoc.getMap('meta'), [ydoc]);
+
   const [provider, setProvider] = useState(null);
   const [status, setStatus] = useState('connecting');
   const [peers, setPeers] = useState([]);
+  const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
 
   useEffect(() => {
     const wsProvider = new WebsocketProvider(SERVER_URL, room, ydoc);
@@ -35,8 +41,30 @@ export default function Room({ room, user, onLeave }) {
     };
   }, [room, ydoc, user]);
 
-  const ytext = useMemo(() => ydoc.getText('code'), [ydoc]);
-  const ychat = useMemo(() => ydoc.getArray('chat'), [ydoc]);
+  // The chosen language is shared state: everyone in the room sees the
+  // same language (and highlighting) the moment anyone switches it.
+  useEffect(() => {
+    const sync = () => setLanguage(getLanguage(ymeta.get('language')));
+    sync();
+    ymeta.observe(sync);
+    return () => ymeta.unobserve(sync);
+  }, [ymeta]);
+
+  const handleLanguageChange = (next) => {
+    if (next === language) return;
+    const prev = getLanguage(ymeta.get('language'));
+    const current = ytext.toString();
+    ydoc.transact(() => {
+      ymeta.set('language', next);
+      // Only swap in the new starter code if the buffer is empty or still
+      // holds the previous language's untouched template -- never
+      // overwrite something someone actually wrote.
+      if (current.trim() === '' || current === LANGUAGES[prev].template) {
+        ytext.delete(0, ytext.length);
+        ytext.insert(0, LANGUAGES[next].template);
+      }
+    });
+  };
 
   const initials = (name) => (name || '?').slice(0, 2).toUpperCase();
 
@@ -49,6 +77,17 @@ export default function Room({ room, user, onLeave }) {
         <div className="brand">collab</div>
         <div className="room-info">
           room <code>{room}</code>
+        </div>
+        <div className="lang-toggle">
+          {Object.entries(LANGUAGES).map(([id, l]) => (
+            <button
+              key={id}
+              className={`lang-pill ${language === id ? 'lang-pill--active' : ''}`}
+              onClick={() => handleLanguageChange(id)}
+            >
+              {l.label}
+            </button>
+          ))}
         </div>
         <span className={`live-badge ${status}`}>
           <span className="live-dot" />
@@ -72,12 +111,12 @@ export default function Room({ room, user, onLeave }) {
       <main className="main">
         <div className="editor-wrap">
           {provider ? (
-            <Editor ytext={ytext} awareness={provider.awareness} userColor={user.color} />
+            <Editor ytext={ytext} awareness={provider.awareness} language={language} />
           ) : (
             <div className="loading">Connecting…</div>
           )}
         </div>
-        <Sandbox ytext={ytext} />
+        <Sandbox ytext={ytext} language={language} />
       </main>
 
       <ChatPanel ychat={ychat} user={user} />

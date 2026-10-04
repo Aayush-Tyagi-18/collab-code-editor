@@ -1,24 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import * as Y from 'yjs';
 import { EditorView, keymap } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Compartment } from '@codemirror/state';
 import { defaultKeymap } from '@codemirror/commands';
-import { javascript } from '@codemirror/lang-javascript';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { yCollab } from 'y-codemirror.next';
+import { LANGUAGES, getLanguage } from './languages.js';
 
-// Visual chrome: background, gutters, selection, caret. Colors are CSS
-// custom properties so this stays in sync with the rest of the app's
-// palette defined in styles.css (--bg-void, --text, etc.).
 const chrome = EditorView.theme(
   {
-    '&': {
-      height: '100%',
-      fontSize: '14px',
-      backgroundColor: 'var(--bg-void)',
-      color: 'var(--text)'
-    },
+    '&': { height: '100%', fontSize: '14px', backgroundColor: 'var(--bg-void)', color: 'var(--text)' },
     '.cm-content': {
       caretColor: '#ffffff',
       fontFamily: "'JetBrains Mono', ui-monospace, Menlo, monospace",
@@ -26,47 +18,41 @@ const chrome = EditorView.theme(
     },
     '.cm-scroller': { fontFamily: "'JetBrains Mono', ui-monospace, monospace" },
     '.cm-cursor, .cm-cursor-primary': { borderLeftColor: '#ffffff', borderLeftWidth: '2px' },
-    '.cm-gutters': {
-      backgroundColor: 'var(--bg-void)',
-      color: 'var(--text-faint)',
-      border: 'none'
-    },
-    '.cm-activeLine': { backgroundColor: 'rgba(122, 162, 247, 0.06)' },
-    '.cm-activeLineGutter': { backgroundColor: 'rgba(122, 162, 247, 0.06)' },
+    '.cm-gutters': { backgroundColor: 'var(--bg-void)', color: 'var(--text-faint)', border: 'none' },
+    '.cm-activeLine': { backgroundColor: 'rgba(255, 107, 91, 0.06)' },
+    '.cm-activeLineGutter': { backgroundColor: 'rgba(255, 107, 91, 0.06)' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
-      backgroundColor: 'rgba(122, 162, 247, 0.22) !important'
+      backgroundColor: 'rgba(78, 168, 222, 0.25) !important'
     },
-    '.cm-matchingBracket': {
-      backgroundColor: 'rgba(224, 175, 104, 0.22)',
-      outline: '1px solid var(--gold)'
-    }
+    '.cm-matchingBracket': { backgroundColor: 'rgba(255, 209, 102, 0.22)', outline: '1px solid var(--sun)' }
   },
   { dark: true }
 );
 
-// Actual syntax colors. This is the main fix for the editor looking
-// unstyled: without this, JavaScript highlighting falls back to
-// CodeMirror's default light-mode palette, which clashes hard against a
-// dark app shell.
 const syntax = HighlightStyle.define([
-  { tag: t.keyword, color: 'var(--blue)' },
-  { tag: [t.string, t.special(t.string)], color: 'var(--green)' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--gold)' },
+  { tag: t.keyword, color: 'var(--sky)' },
+  { tag: [t.string, t.special(t.string)], color: 'var(--mint)' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--sun)' },
   { tag: [t.number, t.bool, t.null], color: 'var(--violet)' },
   { tag: t.comment, color: 'var(--text-faint)', fontStyle: 'italic' },
-  { tag: [t.className, t.typeName], color: 'var(--cyan)' },
-  { tag: t.operator, color: 'var(--cyan)' },
-  { tag: t.propertyName, color: 'var(--blue)' },
+  { tag: [t.className, t.typeName], color: 'var(--pink)' },
+  { tag: t.operator, color: 'var(--pink)' },
+  { tag: t.propertyName, color: 'var(--sky)' },
   { tag: t.variableName, color: 'var(--text)' },
   { tag: t.punctuation, color: 'var(--text-muted)' },
-  { tag: t.invalid, color: 'var(--red)' }
+  { tag: t.invalid, color: 'var(--coral)' }
 ]);
 
-// Binds a CodeMirror 6 instance to a shared Y.Text, so every keystroke
-// is synced through Yjs's CRDT (yCollab) instead of local-only state.
-export default function Editor({ ytext, awareness, userColor }) {
+// Binds a CodeMirror 6 instance to a shared Y.Text, so every keystroke is
+// synced through Yjs's CRDT (yCollab). The language extension lives in a
+// Compartment so switching JS <-> Python swaps highlighting live without
+// recreating the editor or losing the collaborative binding.
+export default function Editor({ ytext, awareness, language }) {
   const containerRef = useRef(null);
   const viewRef = useRef(null);
+  const langCompartment = useRef(new Compartment());
+  const languageRef = useRef(language);
+  languageRef.current = language;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -77,7 +63,7 @@ export default function Editor({ ytext, awareness, userColor }) {
       doc: ytext.toString(),
       extensions: [
         keymap.of(defaultKeymap),
-        javascript(),
+        langCompartment.current.of(LANGUAGES[getLanguage(languageRef.current)].cm()),
         chrome,
         syntaxHighlighting(syntax),
         yCollab(ytext, awareness, { undoManager })
@@ -89,6 +75,12 @@ export default function Editor({ ytext, awareness, userColor }) {
 
     return () => view.destroy();
   }, [ytext, awareness]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: langCompartment.current.reconfigure(LANGUAGES[getLanguage(language)].cm())
+    });
+  }, [language]);
 
   return <div className="editor-pane" ref={containerRef} />;
 }
