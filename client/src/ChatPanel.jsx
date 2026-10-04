@@ -56,7 +56,7 @@ export default function ChatPanel({ ychat, user }) {
   return (
     <div className={`chat-panel ${open ? 'chat-panel--open' : ''}`}>
       <button className="chat-toggle" onClick={() => setOpen((o) => !o)}>
-        💬 Chat
+         Chat
         {!open && unread > 0 ? <span className="chat-badge">{unread}</span> : null}
       </button>
 
