@@ -6,10 +6,11 @@ import Sandbox from './Sandbox.jsx';
 import VoicePanel from './VoicePanel.jsx';
 import ChatPanel from './ChatPanel.jsx';
 import { LANGUAGES, DEFAULT_LANGUAGE, getLanguage } from './languages.js';
+import { supabase } from './supabaseClient.js';
 
 const SERVER_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
 
-export default function Room({ room, user, onLeave }) {
+export default function Room({ room, user, authSession, onLeave }) {
   const ydoc = useMemo(() => new Y.Doc(), [room]);
   const ytext = useMemo(() => ydoc.getText('code'), [ydoc]);
   const ychat = useMemo(() => ydoc.getArray('chat'), [ydoc]);
@@ -21,7 +22,12 @@ export default function Room({ room, user, onLeave }) {
   const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
 
   useEffect(() => {
-    const wsProvider = new WebsocketProvider(SERVER_URL, room, ydoc);
+    // The server checks this token before allowing the connection, so an
+    // unauthenticated client can't open a sync session at all, not just
+    // "can't see the UI for it."
+    const wsProvider = new WebsocketProvider(SERVER_URL, room, ydoc, {
+      params: { token: authSession.access_token }
+    });
     wsProvider.awareness.setLocalStateField('user', user);
 
     wsProvider.on('status', ({ status }) => setStatus(status));
@@ -39,7 +45,7 @@ export default function Room({ room, user, onLeave }) {
       wsProvider.awareness.off('change', updatePeers);
       wsProvider.destroy();
     };
-  }, [room, ydoc, user]);
+  }, [room, ydoc, user, authSession]);
 
   // The chosen language is shared state: everyone in the room sees the
   // same language (and highlighting) the moment anyone switches it.
@@ -106,6 +112,9 @@ export default function Room({ room, user, onLeave }) {
           ))}
         </div>
         {provider && <VoicePanel awareness={provider.awareness} user={user} />}
+        <button className="signout-btn" onClick={() => supabase.auth.signOut()} title="Sign out">
+          Sign out
+        </button>
       </header>
 
       <main className="main">

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import Mascot from './Mascot.jsx';
+import { supabase } from './supabaseClient.js';
 
 const RECENT_ROOMS_KEY = 'collab-recent-rooms-v2';
 const NAME_KEY = 'collab-last-name';
@@ -67,7 +68,7 @@ function celebrate() {
   });
 }
 
-export default function Lobby({ onEnter }) {
+export default function Lobby({ onEnter, authSession }) {
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) || '');
   const [roomInput, setRoomInput] = useState('');
   const [recentRooms, setRecentRooms] = useState([]);
@@ -142,6 +143,14 @@ export default function Lobby({ onEnter }) {
   return (
     <div className={`lobby ${egg ? 'lobby--egg' : ''}`}>
       <div className="lobby-card">
+        {authSession && (
+          <div className="lobby-account-bar">
+            <span className="lobby-account-email">{authSession.user.email}</span>
+            <button className="lobby-signout" onClick={() => supabase.auth.signOut()}>
+              Sign out
+            </button>
+          </div>
+        )}
         <div className="lobby-hero">
           <Mascot />
           <div className="lobby-wordmark">collab</div>
