@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import Editor from './Editor.jsx';
@@ -21,12 +21,21 @@ export default function Room({ room, user, authSession, onLeave }) {
   const [peers, setPeers] = useState([]);
   const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
 
+  // Supabase refreshes the access token periodically (often right when a
+  // backgrounded tab regains focus). We only need the token at the moment
+  // of connecting -- the server doesn't re-check it per message, only at
+  // the initial upgrade -- so a ref lets the effect below read the latest
+  // token without re-running (and tearing down the live connection) every
+  // time a refresh hands us a new session object.
+  const authSessionRef = useRef(authSession);
+  authSessionRef.current = authSession;
+
   useEffect(() => {
     // The server checks this token before allowing the connection, so an
     // unauthenticated client can't open a sync session at all, not just
     // "can't see the UI for it."
     const wsProvider = new WebsocketProvider(SERVER_URL, room, ydoc, {
-      params: { token: authSession.access_token }
+      params: { token: authSessionRef.current.access_token }
     });
     wsProvider.awareness.setLocalStateField('user', user);
 
@@ -45,7 +54,7 @@ export default function Room({ room, user, authSession, onLeave }) {
       wsProvider.awareness.off('change', updatePeers);
       wsProvider.destroy();
     };
-  }, [room, ydoc, user, authSession]);
+  }, [room, ydoc, user]);
 
   // The chosen language is shared state: everyone in the room sees the
   // same language (and highlighting) the moment anyone switches it.

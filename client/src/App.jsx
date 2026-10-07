@@ -13,7 +13,13 @@ export default function App() {
     supabase.auth.getSession().then(({ data }) => setAuthSession(data.session));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setAuthSession(session);
-      setRoomSession(null); // signing out while in a room should drop back to Auth, not Room
+      // Supabase fires this on routine token refreshes too (very often
+      // right after switching back to a backgrounded tab, since browsers
+      // throttle timers while hidden) -- only an actual sign-out (no
+      // session at all) should kick someone out of their room.
+      if (!session) {
+        setRoomSession(null);
+      }
     });
     return () => listener.subscription.unsubscribe();
   }, []);
