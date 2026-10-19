@@ -15,7 +15,7 @@ import Peer from 'peerjs';
  * presence — each client just adds its peerId as another awareness
  * field once its Peer connection opens.
  */
-export default function VoicePanel({ awareness, user }) {
+export default function VoicePanel({ awareness, user, httpUrl, authSession }) {
   const [joined, setJoined] = useState(false);
   const [videoOn, setVideoOn] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -55,7 +55,26 @@ export default function VoicePanel({ awareness, user }) {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     localStreamRef.current = stream;
 
-    const peer = new Peer(); // uses PeerJS's free public broker + STUN servers
+    // Ask our server for a dedicated TURN relay (Metered). PeerJS already
+    // ships shared fallback relays, but those are best-effort and use
+    // port 3478; a relay we control also offers 443/TCP, which strict
+    // firewalls usually allow. If it isn't configured or the request
+    // fails, passing no config keeps PeerJS's defaults -- voice never
+    // breaks because of this.
+    let iceConfig;
+    try {
+      const res = await fetch(
+        `${httpUrl}/turn-credentials?token=${encodeURIComponent(authSession.access_token)}`
+      );
+      if (res.ok) {
+        const { iceServers } = await res.json();
+        if (Array.isArray(iceServers) && iceServers.length > 0) iceConfig = { iceServers };
+      }
+    } catch {
+      /* fall back to PeerJS defaults */
+    }
+
+    const peer = new Peer(undefined, iceConfig ? { config: iceConfig } : undefined);
     peerRef.current = peer;
 
     peer.on('open', (id) => {

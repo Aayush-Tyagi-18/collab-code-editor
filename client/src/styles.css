@@ -428,3 +428,85 @@ button { font-family: inherit; }
   transition: color 0.15s ease, border-color 0.15s ease;
 }
 .signout-btn:hover { color: var(--coral); border-color: var(--coral); }
+
+/* ===========================================================
+   Host controls (room owner), lock badge, chat-off notice
+   =========================================================== */
+.owner-controls { position: relative; }
+.owner-btn {
+  display: flex; align-items: center; gap: 7px;
+  background: var(--bg-raised); color: var(--sun);
+  border: 1px solid rgba(255, 209, 102, 0.35); border-radius: var(--r-pill);
+  padding: 7px 14px; font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 12.5px;
+  cursor: pointer; transition: border-color 0.15s ease, transform 0.1s ease;
+}
+.owner-btn:hover { border-color: var(--sun); }
+.owner-btn:active { transform: scale(0.96); }
+.owner-badge {
+  background: var(--coral); color: #2a0f0a; border-radius: var(--r-pill);
+  font-size: 10.5px; font-weight: 700; padding: 1px 7px;
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+.owner-panel {
+  position: absolute; right: 0; top: calc(100% + 10px); z-index: 30; width: 320px;
+  background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: var(--shadow-card); padding: 10px;
+  animation: chat-rise 0.16s ease; transform-origin: top right;
+}
+.owner-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%;
+  background: none; border: none; border-radius: var(--r-sm); padding: 9px 10px;
+  color: var(--text); text-align: left; cursor: pointer; font-family: 'Poppins', sans-serif;
+  transition: background 0.15s ease;
+}
+.owner-toggle:hover:not(:disabled) { background: var(--bg-raised); }
+.owner-toggle:disabled { opacity: 0.55; cursor: default; }
+.owner-toggle-text { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 600; }
+.owner-toggle-text small { font-size: 11.5px; font-weight: 400; color: var(--text-muted); }
+.owner-toggle-track {
+  flex-shrink: 0; width: 38px; height: 22px; border-radius: var(--r-pill);
+  background: var(--bg-raised); border: 1px solid var(--border-hi); position: relative;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.owner-toggle-thumb {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--text-muted); transition: transform 0.18s ease, background 0.18s ease;
+}
+.owner-toggle--on .owner-toggle-track { background: rgba(6, 214, 160, 0.2); border-color: var(--mint); }
+.owner-toggle--on .owner-toggle-thumb { transform: translateX(16px); background: var(--mint); }
+.owner-section-title {
+  margin: 10px 10px 4px; padding-top: 10px; border-top: 1px solid var(--border);
+  font-size: 11.5px; font-weight: 600; color: var(--text-muted);
+}
+.owner-empty { margin: 4px 10px 6px; font-size: 12px; color: var(--text-faint); line-height: 1.45; }
+.owner-error { margin: 6px 10px; font-size: 12px; color: var(--coral); }
+.owner-request {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border-radius: var(--r-sm);
+}
+.owner-request:hover { background: var(--bg-raised); }
+.owner-request-who { display: flex; flex-direction: column; min-width: 0; font-family: 'Poppins', sans-serif; }
+.owner-request-who strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owner-request-who span { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owner-request-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.owner-admit, .owner-deny {
+  border-radius: var(--r-pill); padding: 5px 12px; font-family: 'Poppins', sans-serif;
+  font-weight: 600; font-size: 12px; cursor: pointer; transition: transform 0.1s ease, filter 0.15s ease;
+}
+.owner-admit { background: var(--mint); color: #0b1f18; border: none; }
+.owner-deny { background: none; color: var(--coral); border: 1px solid rgba(255, 107, 91, 0.5); }
+.owner-admit:hover:not(:disabled) { filter: brightness(1.08); }
+.owner-admit:active:not(:disabled), .owner-deny:active:not(:disabled) { transform: scale(0.95); }
+.owner-admit:disabled, .owner-deny:disabled { opacity: 0.5; cursor: default; }
+
+.lock-pill {
+  display: flex; align-items: center; gap: 5px; background: var(--bg-raised); color: var(--sun);
+  border: 1px solid rgba(255, 209, 102, 0.3); border-radius: var(--r-pill);
+  padding: 5px 12px; font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 12px;
+}
+
+.chat-notice {
+  padding: 8px 12px; font-size: 12px; color: var(--sun); background: rgba(255, 209, 102, 0.08);
+  border-top: 1px solid var(--border);
+}
+.chat-input-row input:disabled { cursor: not-allowed; opacity: 0.6; }

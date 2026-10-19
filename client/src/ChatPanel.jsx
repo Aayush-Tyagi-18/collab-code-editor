@@ -7,7 +7,11 @@ function formatTime(ts) {
 // Chat messages live in a Y.Array (passed in as `ychat`), so they ride the
 // same CRDT sync + LevelDB persistence as the code — history survives
 // reconnects and server restarts with no extra plumbing.
-export default function ChatPanel({ ychat, user }) {
+// chatDisabled / isOwner come from the server (see useRoomState). While chat
+// is off, guests can read but not post; the server also drops their writes,
+// so this is the friendly face of a rule that doesn't depend on it.
+export default function ChatPanel({ ychat, user, chatDisabled = false, isOwner = false }) {
+  const blocked = chatDisabled && !isOwner;
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [open, setOpen] = useState(false);
@@ -40,7 +44,7 @@ export default function ChatPanel({ ychat, user }) {
 
   const send = () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || blocked) return;
     ychat.push([
       {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -56,7 +60,7 @@ export default function ChatPanel({ ychat, user }) {
   return (
     <div className={`chat-panel ${open ? 'chat-panel--open' : ''}`}>
       <button className="chat-toggle" onClick={() => setOpen((o) => !o)}>
-         Chat
+        💬 Chat
         {!open && unread > 0 ? <span className="chat-badge">{unread}</span> : null}
       </button>
 
@@ -74,16 +78,22 @@ export default function ChatPanel({ ychat, user }) {
               </div>
             ))}
           </div>
+          {chatDisabled && (
+            <div className="chat-notice" role="status">
+              {isOwner ? 'Chat is off for guests. You can still post.' : 'The host turned chat off.'}
+            </div>
+          )}
           <div className="chat-input-row">
             <input
               type="text"
-              placeholder="Message the room…"
+              placeholder={blocked ? 'Chat is off' : 'Message the room…'}
               value={draft}
               maxLength={500}
+              disabled={blocked}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && send()}
             />
-            <button onClick={send} disabled={!draft.trim()}>
+            <button onClick={send} disabled={blocked || !draft.trim()}>
               Send
             </button>
           </div>

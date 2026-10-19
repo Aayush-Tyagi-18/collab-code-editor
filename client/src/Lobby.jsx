@@ -2,8 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import Mascot from './Mascot.jsx';
 import { supabase } from './supabaseClient.js';
+import {
+  loadRecentRooms,
+  saveRecentRoom,
+  removeRecentRoom,
+  clearRecentRooms,
+  timeAgo
+} from './roomHistory.js';
+import { createRoom, joinRoom, describeFailure } from './roomApi.js';
+import WaitingRoom from './WaitingRoom.jsx';
 
-const RECENT_ROOMS_KEY = 'collab-recent-rooms-v2';
 const NAME_KEY = 'collab-last-name';
 
 const KONAMI = [
@@ -14,44 +22,6 @@ const KONAMI = [
 // A genuinely colorful palette -- not one accent dressed up, several
 // distinct hues doing real work (user colors, confetti, room dots).
 const COLORS = ['#FF6B5B', '#FFD166', '#06D6A0', '#F15BB5', '#4EA8DE', '#9B5DE5'];
-
-function loadRecentRooms() {
-  try {
-    return JSON.parse(localStorage.getItem(RECENT_ROOMS_KEY)) || [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRecentRoom(room) {
-  const rooms = loadRecentRooms().filter((r) => r.room !== room);
-  rooms.unshift({ room, at: Date.now() });
-  localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(rooms.slice(0, 5)));
-}
-
-function removeRecentRoom(room) {
-  const rooms = loadRecentRooms().filter((r) => r.room !== room);
-  localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(rooms));
-  return rooms;
-}
-
-function clearRecentRooms() {
-  localStorage.removeItem(RECENT_ROOMS_KEY);
-}
-
-function timeAgo(ts) {
-  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
-  if (diffMin < 1) return 'just now';
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return `${Math.floor(diffHr / 24)}d ago`;
-}
-
-function randomRoomId() {
-  const chars = 'abcdefghijkmnpqrstuvwxyz23456789'; // no ambiguous chars
-  return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-}
 
 // ws://host -> http://host, wss://host -> https://host
 const HTTP_URL = (import.meta.env.VITE_WS_URL || 'ws://localhost:1234').replace(/^ws/, 'http');
@@ -75,6 +45,7 @@ export default function Lobby({ onEnter, authSession }) {
   const [egg, setEgg] = useState(false);
   const [joinError, setJoinError] = useState('');
   const [checking, setChecking] = useState(false);
+  const [waiting, setWaiting] = useState(null); // { room } while knocking on a locked room
   const konamiPos = useRef(0);
 
   useEffect(() => {
@@ -115,30 +86,69 @@ export default function Lobby({ onEnter, authSession }) {
     setRecentRooms([]);
   };
 
-  const handleCreate = () => enterRoom(randomRoomId(), { withConfetti: true });
+  const ctx = () => ({ baseUrl: HTTP_URL, token: authSession.access_token });
+  const displayName = () => name.trim() || 'Someone';
 
-  const handleJoin = async () => {
-    const room = roomInput.trim();
-    if (!room) return;
+  // The server makes the room and records you as its owner, which is what
+  // later lets you lock it, turn chat off, and admit people.
+  const handleCreate = async () => {
     setJoinError('');
     setChecking(true);
-    try {
-      const res = await fetch(`${HTTP_URL}/room-exists?room=${encodeURIComponent(room)}`);
-      const data = await res.json();
-      if (!data.exists) {
+    const res = await createRoom(ctx());
+    setChecking(false);
+    if (!res.ok) {
+      setJoinError(describeFailure(res, "Couldn't create a room. Please try again."));
+      return;
+    }
+    enterRoom(res.data.room, { withConfetti: true });
+  };
+
+  // Every way into a room (typing a code, or clicking a recent one) goes
+  // through the server's door: open -> in, locked -> wait to be let in.
+  const tryEnter = async (room) => {
+    setJoinError('');
+    setChecking(true);
+    const res = await joinRoom(ctx(), room, displayName());
+    setChecking(false);
+    if (!res.ok) {
+      setJoinError(describeFailure(res));
+      return;
+    }
+    switch (res.data.status) {
+      case 'allowed':
+        enterRoom(room);
+        break;
+      case 'pending':
+        setWaiting({ room });
+        break;
+      case 'denied':
+        setJoinError('The host declined your request to join.');
+        break;
+      default: // 'not-found'
         setJoinError("That room doesn't exist yet — check the code, or start a new one.");
-        setChecking(false);
-        return;
-      }
-      enterRoom(room);
-    } catch {
-      // If the check itself fails (server down, network hiccup), don't
-      // block joining — fail open rather than stranding the person.
-      enterRoom(room);
-    } finally {
-      setChecking(false);
     }
   };
+
+  const handleJoin = () => {
+    const room = roomInput.trim();
+    if (room) tryEnter(room);
+  };
+
+  if (waiting) {
+    return (
+      <WaitingRoom
+        room={waiting.room}
+        name={displayName()}
+        baseUrl={HTTP_URL}
+        token={authSession.access_token}
+        onAllowed={() => {
+          setWaiting(null);
+          enterRoom(waiting.room);
+        }}
+        onCancel={() => setWaiting(null)}
+      />
+    );
+  }
 
   return (
     <div className={`lobby ${egg ? 'lobby--egg' : ''}`}>
@@ -169,7 +179,7 @@ export default function Lobby({ onEnter, authSession }) {
         </label>
 
         <div className="lobby-actions">
-          <button className="lobby-primary" onClick={handleCreate}>
+          <button className="lobby-primary" onClick={handleCreate} disabled={checking}>
             Start a room
           </button>
 
@@ -202,7 +212,7 @@ export default function Lobby({ onEnter, authSession }) {
               </button>
             </div>
             {recentRooms.map((r, i) => (
-              <button key={r.room} className="lobby-log-row" onClick={() => enterRoom(r.room)}>
+              <button key={r.room} className="lobby-log-row" onClick={() => tryEnter(r.room)}>
                 <span className="lobby-log-dot" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
                 <span className="lobby-log-hash">{r.room}</span>
                 <span className="lobby-log-time">{timeAgo(r.at)}</span>

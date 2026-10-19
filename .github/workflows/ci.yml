@@ -10,7 +10,7 @@ on:
 
 jobs:
   client:
-    name: Build client
+    name: Test and build client
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,10 +25,11 @@ jobs:
           cache-dependency-path: client/package-lock.json
 
       - run: npm ci
+      - run: npm test
       - run: npm run build
 
   server:
-    name: Build and boot-check server
+    name: Test and boot-check server
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -43,10 +44,10 @@ jobs:
           cache-dependency-path: server/package-lock.json
 
       - run: npm ci
-      - run: node --check index.js
+      - run: npm test
 
-      # A syntax check alone wouldn't catch a missing module or a
-      # top-level logic error -- actually starting the server does.
+      # The tests build the app via createApp(); this additionally proves the
+      # real entry point (index.js) starts and answers over HTTP.
       - name: Boot the server and confirm it responds
         run: |
           PORT=4000 DB_DIR=/tmp/ci-db timeout 10 node index.js &
