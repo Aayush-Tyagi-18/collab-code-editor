@@ -40,7 +40,7 @@ export default function OwnerControls({ state, busy, error, onToggleLock, onTogg
   return (
     <div className="owner-controls">
       <button className="owner-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        👑 Host
+         Host
         {requests.length > 0 && (
           <span className="owner-badge" aria-label={`${requests.length} waiting`}>
             {requests.length}

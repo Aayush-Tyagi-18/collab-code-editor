@@ -171,7 +171,7 @@ export default function Room({ room, user, authSession, onLeave }) {
         </span>
         {roomState && roomState.locked && (
           <span className="lock-pill" title="New people have to ask to join">
-            🔒 Locked
+             Locked
           </span>
         )}
         <div className="peers">
