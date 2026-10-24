@@ -510,3 +510,13 @@ button { font-family: inherit; }
   border-top: 1px solid var(--border);
 }
 .chat-input-row input:disabled { cursor: not-allowed; opacity: 0.6; }
+
+/* Voice fix: status dots, error text, tap-to-enable-audio button */
+.voice-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; vertical-align:middle; background:var(--sun); border:1px solid rgba(0,0,0,.25); }
+.voice-dot--connected { background:var(--mint); }
+.voice-dot--failed { background:var(--coral); }
+.voice-dot--reconnecting { background:var(--sun); }
+.voice-dot--connecting { background:var(--sun); animation: live-pulse 1.1s ease-in-out infinite; }
+.voice-error { font-family:'Poppins',sans-serif; font-size:12px; color:var(--coral); max-width:320px; }
+.voice-audio-btn { border-color:var(--sun) !important; color:var(--sun) !important; }
+.voice-join-btn:disabled { opacity:.6; cursor:default; }

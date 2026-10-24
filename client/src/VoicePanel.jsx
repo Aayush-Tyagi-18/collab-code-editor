@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Peer from 'peerjs';
+import {
+  OPEN_TIMEOUT_MS,
+  CALL_TIMEOUT_MS,
+  explainMediaError,
+  explainPeerError,
+  statusFromIceState,
+  describeStatus
+} from './voiceStatus.js';
 
 /**
  * Adds voice (and optional video) presence to a room.
@@ -14,45 +22,125 @@ import Peer from 'peerjs';
  * reuse the Yjs awareness channel that's already broadcasting cursor
  * presence — each client just adds its peerId as another awareness
  * field once its Peer connection opens.
+ *
+ * Note the two different "who's here" signals: the name chips come from
+ * awareness (they show who has joined voice), while the dot on each chip
+ * shows whether *audio* to that person actually connected.
  */
 export default function VoicePanel({ awareness, user, httpUrl, authSession }) {
   const [joined, setJoined] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [videoOn, setVideoOn] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [participants, setParticipants] = useState([]); // [{peerId, name, color, hasVideo}]
+  const [participants, setParticipants] = useState([]); // [{peerId, name, color}]
+  const [callStatus, setCallStatus] = useState({}); // remotePeerId -> connecting|connected|reconnecting|failed
+  const [voiceError, setVoiceError] = useState('');
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
   const connectionsRef = useRef(new Map()); // remotePeerId -> MediaConnection
   const audioElsRef = useRef(new Map()); // remotePeerId -> <audio>/<video> element
   const videoContainerRef = useRef(null);
+  const timersRef = useRef(new Set());
 
-  const attachStream = (peerId, stream, isLocal = false) => {
+  // setTimeout that leaveVoice() can cancel, so a timer from a session the
+  // person already left can't fire later and show a stale error.
+  const later = (fn, ms) => {
+    const id = setTimeout(() => {
+      timersRef.current.delete(id);
+      fn();
+    }, ms);
+    timersRef.current.add(id);
+    return id;
+  };
+
+  const setStatusFor = (peerId, status) =>
+    setCallStatus((s) => (s[peerId] === status ? s : { ...s, [peerId]: status }));
+
+  const attachStream = (peerId, stream) => {
     let el = audioElsRef.current.get(peerId);
     if (!el) {
       el = document.createElement(stream.getVideoTracks().length ? 'video' : 'audio');
       el.autoplay = true;
       el.playsInline = true;
-      if (isLocal) el.muted = true; // never play back your own mic
       el.style.width = '120px';
       el.style.borderRadius = '6px';
       audioElsRef.current.set(peerId, el);
       videoContainerRef.current?.appendChild(el);
     }
     el.srcObject = stream;
+    // `autoplay` usually works because the person just clicked "Join
+    // voice", but some browsers (notably iOS Safari) refuse unless play()
+    // runs inside a tap -- so ask explicitly, and offer a button if blocked.
+    // Only NotAllowedError means "blocked"; a play() interrupted by a new
+    // stream arriving (AbortError) is harmless.
+    const started = el.play();
+    if (started && started.catch) {
+      started.catch((err) => {
+        if (err && err.name === 'NotAllowedError') setAudioBlocked(true);
+      });
+    }
+  };
+
+  const enableAudio = () => {
+    audioElsRef.current.forEach((el) => {
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {});
+    });
+    setAudioBlocked(false);
+  };
+
+  // Shared by outgoing and incoming calls: track whether audio really
+  // connected, so a dead link is visible instead of looking like silence.
+  const trackCall = (call, peerId) => {
+    setStatusFor(peerId, 'connecting');
+    later(() => {
+      setCallStatus((s) => (s[peerId] === 'connected' ? s : { ...s, [peerId]: 'failed' }));
+    }, CALL_TIMEOUT_MS);
+
+    call.on('stream', (remoteStream) => {
+      setStatusFor(peerId, 'connected');
+      attachStream(peerId, remoteStream);
+    });
+    call.on('close', () => connectionsRef.current.delete(peerId));
+    call.on('error', () => setStatusFor(peerId, 'failed'));
+
+    const pc = call.peerConnection;
+    if (pc && pc.addEventListener) {
+      pc.addEventListener('iceconnectionstatechange', () => {
+        setStatusFor(peerId, statusFromIceState(pc.iceConnectionState));
+      });
+    }
   };
 
   const callPeer = (remotePeerId) => {
     if (!peerRef.current || !localStreamRef.current) return;
     if (connectionsRef.current.has(remotePeerId)) return;
     const call = peerRef.current.call(remotePeerId, localStreamRef.current);
+    if (!call) return; // PeerJS returns nothing if the peer is already shut down
     connectionsRef.current.set(remotePeerId, call);
-    call.on('stream', (remoteStream) => attachStream(remotePeerId, remoteStream));
-    call.on('close', () => connectionsRef.current.delete(remotePeerId));
+    trackCall(call, remotePeerId);
+  };
+
+  const failJoin = (message) => {
+    leaveVoice();
+    setVoiceError(message);
   };
 
   const joinVoice = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    if (joining || joined) return;
+    setVoiceError('');
+    setJoining(true);
+
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (err) {
+      setJoining(false);
+      setVoiceError(explainMediaError(err));
+      return;
+    }
     localStreamRef.current = stream;
 
     // Ask our server for a dedicated TURN relay (Metered). PeerJS already
@@ -77,17 +165,33 @@ export default function VoicePanel({ awareness, user, httpUrl, authSession }) {
     const peer = new Peer(undefined, iceConfig ? { config: iceConfig } : undefined);
     peerRef.current = peer;
 
+    // The panel only switches to its controls once PeerJS's signaling
+    // service answers. Without a deadline, a slow or unreachable service
+    // leaves the microphone live and the button looking dead.
+    later(() => {
+      if (peerRef.current === peer && !peer.open) {
+        failJoin("Couldn't reach the voice service. Check your connection and try again.");
+      }
+    }, OPEN_TIMEOUT_MS);
+
     peer.on('open', (id) => {
       awareness.setLocalStateField('peerId', id);
+      setJoining(false);
       setJoined(true);
+    });
+
+    peer.on('error', (err) => {
+      const message = explainPeerError(err);
+      if (!message) return;
+      if (peerRef.current === peer && !peer.open) failJoin(message);
+      else setVoiceError(message);
     });
 
     // Someone is calling us — answer with our stream so it's a two-way link
     peer.on('call', (call) => {
       call.answer(localStreamRef.current);
       connectionsRef.current.set(call.peer, call);
-      call.on('stream', (remoteStream) => attachStream(call.peer, remoteStream));
-      call.on('close', () => connectionsRef.current.delete(call.peer));
+      trackCall(call, call.peer);
     });
 
     // Watch awareness for new/removed peers with a peerId
@@ -123,6 +227,8 @@ export default function VoicePanel({ awareness, user, httpUrl, authSession }) {
   };
 
   const leaveVoice = () => {
+    timersRef.current.forEach((id) => clearTimeout(id));
+    timersRef.current.clear();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     connectionsRef.current.forEach((c) => c.close());
     connectionsRef.current.clear();
@@ -133,7 +239,11 @@ export default function VoicePanel({ awareness, user, httpUrl, authSession }) {
     peerRef.current = null;
     awareness.setLocalStateField('peerId', null);
     setJoined(false);
+    setJoining(false);
     setParticipants([]);
+    setCallStatus({});
+    setAudioBlocked(false);
+    setVoiceError('');
   };
 
   const toggleMute = () => {
@@ -171,22 +281,42 @@ export default function VoicePanel({ awareness, user, httpUrl, authSession }) {
   return (
     <div className="voice-panel">
       {!joined ? (
-        <button className="voice-join-btn" onClick={joinVoice}>
-          🎙 Join voice
+        <button className="voice-join-btn" onClick={joinVoice} disabled={joining}>
+          {joining ? '🎙 Connecting…' : '🎙 Join voice'}
         </button>
       ) : (
         <div className="voice-controls">
           <button onClick={toggleMute}>{muted ? '🔇 Unmute' : '🎙 Mute'}</button>
           <button onClick={toggleVideo}>{videoOn ? '📹 Camera off' : '📷 Camera on'}</button>
           <button onClick={leaveVoice} className="voice-leave-btn">Leave</button>
+          {audioBlocked && (
+            <button onClick={enableAudio} className="voice-audio-btn">
+              🔈 Tap to enable audio
+            </button>
+          )}
           <div className="voice-participants">
-            {participants.map((p) => (
-              <span key={p.peerId} className="voice-chip" style={{ backgroundColor: p.color }}>
-                {p.name}
-              </span>
-            ))}
+            {participants.map((p) => {
+              const isMe = p.peerId === peerRef.current?.id;
+              const status = isMe ? null : callStatus[p.peerId] || 'connecting';
+              return (
+                <span
+                  key={p.peerId}
+                  className="voice-chip"
+                  style={{ backgroundColor: p.color }}
+                  title={describeStatus(status)}
+                >
+                  {status && <span className={`voice-dot voice-dot--${status}`} />}
+                  {p.name}
+                </span>
+              );
+            })}
           </div>
         </div>
+      )}
+      {voiceError && (
+        <span className="voice-error" role="alert">
+          {voiceError}
+        </span>
       )}
       <div ref={videoContainerRef} className="voice-media-tiles" />
     </div>
