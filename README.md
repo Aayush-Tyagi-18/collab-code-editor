@@ -21,6 +21,9 @@ chat and voice — behind real, email-verified accounts.
 - **Voice** (WebRTC): join/leave, mute, optional camera
 - **Rooms**: create one, join by code, or reopen a recent one. Joining a code
   that doesn't exist yields an error rather than silently creating an empty room
+- **Rooms that survive restarts**: code, chat, owners, locks and member lists
+  are stored in Postgres (Supabase), not on the server's disk, so a redeploy
+  or restart doesn't wipe them
 - **Host controls**: whoever creates a room owns it and can **lock** it (newcomers
   must ask to join; the host sees who is waiting and admits or denies them) and
   **turn chat off** (only the host can post). Both are enforced by the server
@@ -32,8 +35,22 @@ chat and voice — behind real, email-verified accounts.
   also holds the chat log (`Y.Array`) and the chosen language (`Y.Map`), so
   those sync exactly like the code does.
 - **y-websocket** relays those updates between clients through the Node server
-  in `server/`, which persists them to disk with `y-leveldb` so rooms survive
+  in `server/`, which saves them through a small storage layer so rooms survive
   restarts. The server never interprets code or chat — it moves opaque updates.
+- **Storage.** The server only needs a handful of operations from its store
+  (load a document, append an update, read and write a few settings), so the
+  store is swappable. In production it is **Postgres** (`pgPersistence.js`,
+  Supabase's free tier); for local development it is **LevelDB** files, which
+  need no setup. Choosing between them is one environment variable
+  (`DATABASE_URL`). The Postgres store keeps each edit as a row and periodically
+  merges a document's history into one row so the database doesn't grow without
+  bound. Because a hosted database can blip, saves are retried, and if the
+  database stays unreachable the updates are held in memory and written as soon
+  as it returns; the failure never takes the server down. On a redeploy
+  (`SIGTERM`) the server finishes pending saves before exiting. The tables live
+  in their own `collab` schema rather than `public`, and have row-level security
+  switched on, so the public Supabase API key cannot read them; only the server,
+  using the database password, can.
 - **y-codemirror.next** binds the shared text to CodeMirror 6, including other
   users' cursors (Yjs "awareness"). The language is swapped live through a
   CodeMirror `Compartment`.
@@ -43,7 +60,7 @@ chat and voice — behind real, email-verified accounts.
   — an unverified or missing token gets a `401` and Yjs sync never starts.
 - **Ownership and moderation.** `POST /rooms` makes the server create the room
   and record the caller's account as its owner; settings (locked, chat off) and
-  the list of people allowed back in are persisted in LevelDB. Because the shared
+  the list of people allowed back in are persisted in the database. Because the shared
   document relays whatever a client sends, none of this lives there — a modified
   browser could overwrite it. Instead the server enforces it: a locked room
   refuses new WebSocket connections at the door (`403`) unless the person is the
@@ -83,6 +100,10 @@ npm run dev
 # -> http://localhost:5173
 ```
 
+Leave `DATABASE_URL` out of your local `server/.env`: without it the server
+stores rooms in local LevelDB files, which is what you want for development
+(setting it would make your local server read and write the live database).
+
 ### Environment variables
 
 | Where | Variable | Purpose |
@@ -90,6 +111,7 @@ npm run dev
 | `client/.env` (+ `.env.production` or Vercel settings) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Supabase project (the anon key is designed to be public) |
 | same | `VITE_WS_URL` | Server URL, e.g. `wss://your-app.onrender.com` (defaults to `ws://localhost:1234`) |
 | `server/.env` (local) / Render dashboard (deployed) | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Lets the server verify tokens. **If unset, every connection is rejected** |
+| Render dashboard (deployed) | `DATABASE_URL` | Postgres connection string (Supabase **session pooler**) where rooms are stored. If unset, rooms go to local LevelDB files (`DB_DIR`, default `./rooms-db`) and are lost when the host restarts. If set but unreachable, the server refuses to start rather than quietly falling back to disk |
 | same, optional | `METERED_DOMAIN`, `METERED_SECRET_KEY` | Dedicated TURN relay. Secret key stays server-side |
 
 `server/.env` is git-ignored; `npm start` (used by Render) reads real environment
@@ -102,12 +124,18 @@ cd server && npm test   # Node's built-in test runner
 cd client && npm test   # Vitest
 ```
 
-- **Server (84 tests):** token verification and its cache, the room store
-  (ownership, members, knocks and their expiry), and integration tests that boot
+- **Server (106 tests):** token verification and its cache, the room store
+  (ownership, members, knocks and their expiry), integration tests that boot
   real server instances on ephemeral ports — WebSocket auth gating, room
   persistence, the lock / knock / admit / deny flow, owner-only enforcement,
   settings surviving a restart, and chat being switched off on live connections
-  using real Yjs clients.
+  using real Yjs clients — and the Postgres storage layer, tested against a
+  real Postgres engine running in-process (PGlite): data surviving a "restart"
+  of the whole server, history compaction, writes racing a compaction, the
+  server staying up through a database outage and saving queued edits
+  afterwards, and the tables being private with row-level security on. A
+  further 4 tests exercise the real `pg` driver and run when `TEST_DATABASE_URL`
+  points at a Postgres server.
 - **Client (98 tests):** the API layer, polling hook, host panel, waiting screen,
   chat panel, and the lobby and room screens (with the network and heavy children
   faked), plus recent-rooms storage and the language registry.
@@ -129,7 +157,10 @@ answered `403` but let the change through anyway.
 ## Deployment
 
 - **Server** (`server/`) → Render Web Service (`npm install` / `npm start`),
-  with the environment variables above set in Render's dashboard.
+  with the environment variables above set in Render's dashboard, including
+  `DATABASE_URL`.
+- **Database** → a Supabase project's Postgres, reached through its session
+  pooler connection string. The server creates its own tables on startup.
 - **Client** (`client/`) → Vercel static Vite build (`npm run build`, output `dist`).
 
 ## Known limitations
@@ -146,8 +177,15 @@ answered `403` but let the change through anyway.
 - **Rooms created before ownership existed have no host** and stay open to any
   verified user. Chat history from before chat moved to its own document is not
   shown.
-- **Ephemeral storage on Render's free tier.** Room data lives in LevelDB on
-  local disk, which can be wiped on redeploy.
+- **Free-tier hosting.** Render's free web service sleeps after 15 minutes
+  without traffic, so the first request afterwards can take 30–60 seconds, and
+  Supabase's free projects pause after a period of inactivity (restorable from
+  the dashboard). During a short database outage the server holds recent edits
+  in memory and saves them when the database returns; a server restart in the
+  middle of a long outage would lose those.
+- **The database connection is encrypted, but the server's certificate is not
+  verified**, because Supabase's pooler certificate is not in Node's default
+  trust store.
 - **Two languages, browser-only.** Compiled languages would need sandboxed
   server-side execution (e.g. throwaway Docker containers). Python `input()`
   takes pre-supplied values rather than pausing live, because true blocking
@@ -155,8 +193,10 @@ answered `403` but let the change through anyway.
   isolation headers.
 - **Voice is a peer-to-peer mesh**, so it suits small rooms; each person
   connects to every other person. Default relays are shared and best-effort.
-- **Single server process.** Presence state and the LevelDB store live on one
-  machine; scaling out needs shared pub/sub (e.g. Redis) and a networked store.
+- **Single server process.** Presence state and the in-memory copies of open
+  documents live in one process; scaling out would need shared pub/sub (e.g.
+  Redis) so several servers can relay to each other. The data itself is already
+  in a networked database.
 - **The auth token is read when the socket opens.** A reconnect long after the
   token has expired would need a page reload.
 - **Recent rooms are stored per browser**, not per account.
@@ -169,4 +209,4 @@ answered `403` but let the change through anyway.
    instead of polling
 4. Browser-level end-to-end tests
 5. Sandboxed compiled-language execution
-6. Redis + a networked database for horizontal scaling
+6. Redis pub/sub for running more than one server process
