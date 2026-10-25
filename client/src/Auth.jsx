@@ -5,7 +5,7 @@ import Mascot from './Mascot.jsx';
 // Gates the app behind a real account. Supabase handles password hashing
 // and the verification email itself -- we just call its API and react to
 // the states it gives back (signed up but unverified, verified, error).
-export default function Auth({ onAuthed }) {
+export default function Auth({ onAuthed, inviteRoom}) {
   const [mode, setMode] = useState('signin'); // 'signin' | 'signup'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -74,6 +74,11 @@ export default function Auth({ onAuthed }) {
           <p className="lobby-tagline">
             {mode === 'signup' ? 'Create an account to get started.' : 'Welcome back.'}
           </p>
+          {inviteRoom && (
+            <p className="lobby-invite-note">
+              You&apos;ve been invited to room <code>{inviteRoom}</code>. Sign in or sign up to join.
+            </p>
+          )}
         </div>
 
         <form onSubmit={handleSubmit}>

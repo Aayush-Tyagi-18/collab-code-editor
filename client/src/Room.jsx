@@ -10,6 +10,7 @@ import { supabase } from './supabaseClient.js';
 import OwnerControls from './OwnerControls.jsx';
 import { useRoomState } from './useRoomState.js';
 import { updateSettings, decideRequest, describeFailure } from './roomApi.js';
+import InviteButton from './InviteButton.jsx';
 
 const SERVER_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
 // ws://host -> http://host, wss://host -> https://host
@@ -152,6 +153,7 @@ export default function Room({ room, user, authSession, onLeave }) {
         </button>
         <div className="brand">collab</div>
         <div className="room-info">
+          <InviteButton room={room} />
           room <code>{room}</code>
         </div>
         <div className="lang-toggle">

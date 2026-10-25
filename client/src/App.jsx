@@ -3,11 +3,30 @@ import { supabase } from './supabaseClient.js';
 import Auth from './Auth.jsx';
 import Lobby from './Lobby.jsx';
 import Room from './Room.jsx';
+import {
+  parseInvitePath,
+  roomPath,
+  savePendingInvite,
+  loadPendingInvite,
+  clearPendingInvite
+} from './invite.js';
+
+// An invite link (/r/abc234) has to survive signing in or signing up first,
+// so it is remembered as well as read from the address bar.
+function initialInvite() {
+  const fromUrl = parseInvitePath(window.location.pathname);
+  if (fromUrl) {
+    savePendingInvite(fromUrl);
+    return fromUrl;
+  }
+  return loadPendingInvite();
+}
 
 export default function App() {
   // undefined = still checking for an existing session, null = signed out
   const [authSession, setAuthSession] = useState(undefined);
   const [roomSession, setRoomSession] = useState(null); // { room, user } | null
+  const [invite, setInvite] = useState(initialInvite); // room code from an invite link, or null
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setAuthSession(data.session));
@@ -24,16 +43,44 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
+  // Keep the address bar meaningful: inside a room it is that room's invite
+  // link, so it can be copied from there; otherwise it shows a pending invite
+  // or the plain front page. Not touched until the sign-in check has finished,
+  // and any query/hash is preserved, because a confirmation link from
+  // Supabase can carry login details there.
+  useEffect(() => {
+    if (authSession === undefined) return;
+    const path = roomSession ? roomPath(roomSession.room) : invite ? roomPath(invite) : '/';
+    if (window.location.pathname !== path) {
+      window.history.replaceState(null, '', path + window.location.search + window.location.hash);
+    }
+  }, [authSession, roomSession, invite]);
+
+  const dismissInvite = () => {
+    clearPendingInvite();
+    setInvite(null);
+  };
+
   if (authSession === undefined) {
     return <div className="auth-loading">Loading…</div>;
   }
 
   if (!authSession) {
-    return <Auth onAuthed={setAuthSession} />;
+    return <Auth onAuthed={setAuthSession} inviteRoom={invite} />;
   }
 
   if (!roomSession) {
-    return <Lobby onEnter={setRoomSession} authSession={authSession} />;
+    return (
+      <Lobby
+        authSession={authSession}
+        inviteRoom={invite}
+        onInviteDone={dismissInvite}
+        onEnter={(session) => {
+          dismissInvite(); // whichever room they went into, the invite is used up
+          setRoomSession(session);
+        }}
+      />
+    );
   }
 
   return (

@@ -38,7 +38,10 @@ function celebrate() {
   });
 }
 
-export default function Lobby({ onEnter, authSession }) {
+// inviteRoom: a room code from an invite link (/r/<code>), or null. While it
+// is set the lobby shows a one-click "Join room" card in place of the usual
+// start/join controls; onInviteDone dismisses it.
+export default function Lobby({ onEnter, authSession, inviteRoom = null, onInviteDone = () => {} }) {
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) || '');
   const [roomInput, setRoomInput] = useState('');
   const [recentRooms, setRecentRooms] = useState([]);
@@ -103,8 +106,9 @@ export default function Lobby({ onEnter, authSession }) {
     enterRoom(res.data.room, { withConfetti: true });
   };
 
-  // Every way into a room (typing a code, or clicking a recent one) goes
-  // through the server's door: open -> in, locked -> wait to be let in.
+  // Every way into a room (typing a code, clicking a recent one, following an
+  // invite link) goes through the server's door: open -> in, locked -> wait
+  // to be let in.
   const tryEnter = async (room) => {
     setJoinError('');
     setChecking(true);
@@ -164,7 +168,9 @@ export default function Lobby({ onEnter, authSession }) {
         <div className="lobby-hero">
           <Mascot />
           <div className="lobby-wordmark">collab</div>
-          <p className="lobby-tagline">Jump in and build something together.</p>
+          <p className="lobby-tagline">
+            {inviteRoom ? "You've been invited." : 'Jump in and build something together.'}
+          </p>
         </div>
 
         <label className="lobby-label">
@@ -178,32 +184,47 @@ export default function Lobby({ onEnter, authSession }) {
           />
         </label>
 
-        <div className="lobby-actions">
-          <button className="lobby-primary" onClick={handleCreate} disabled={checking}>
-            Start a room
-          </button>
-
-          <div className="lobby-rule">or join one</div>
-
-          <div className="lobby-join-row">
-            <input
-              type="text"
-              placeholder="room code"
-              value={roomInput}
-              onChange={(e) => {
-                setRoomInput(e.target.value);
-                if (joinError) setJoinError('');
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
-            />
-            <button onClick={handleJoin} disabled={!roomInput.trim() || checking}>
-              {checking ? 'Checking…' : 'Join'}
+        {inviteRoom ? (
+          <div className="lobby-actions">
+            <p className="lobby-invite-note">
+              Room <code>{inviteRoom}</code>
+            </p>
+            <button className="lobby-primary" onClick={() => tryEnter(inviteRoom)} disabled={checking}>
+              {checking ? 'Checking…' : 'Join room'}
+            </button>
+            {joinError && <p className="lobby-error">{joinError}</p>}
+            <button className="lobby-link lobby-invite-skip" onClick={onInviteDone}>
+              Go to the lobby instead
             </button>
           </div>
-          {joinError && <p className="lobby-error">{joinError}</p>}
-        </div>
+        ) : (
+          <div className="lobby-actions">
+            <button className="lobby-primary" onClick={handleCreate} disabled={checking}>
+              Start a room
+            </button>
 
-        {recentRooms.length > 0 && (
+            <div className="lobby-rule">or join one</div>
+
+            <div className="lobby-join-row">
+              <input
+                type="text"
+                placeholder="room code"
+                value={roomInput}
+                onChange={(e) => {
+                  setRoomInput(e.target.value);
+                  if (joinError) setJoinError('');
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
+              />
+              <button onClick={handleJoin} disabled={!roomInput.trim() || checking}>
+                {checking ? 'Checking…' : 'Join'}
+              </button>
+            </div>
+            {joinError && <p className="lobby-error">{joinError}</p>}
+          </div>
+        )}
+
+        {!inviteRoom && recentRooms.length > 0 && (
           <div className="lobby-recent">
             <div className="lobby-recent-header">
               <span className="lobby-rule">recent</span>

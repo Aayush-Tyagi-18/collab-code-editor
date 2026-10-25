@@ -520,3 +520,20 @@ button { font-family: inherit; }
 .voice-error { font-family:'Poppins',sans-serif; font-size:12px; color:var(--coral); max-width:320px; }
 .voice-audio-btn { border-color:var(--sun) !important; color:var(--sun) !important; }
 .voice-join-btn:disabled { opacity:.6; cursor:default; }
+
+/* Invite links: the invite card in the lobby, and the "Invite" button in the room's top bar */
+.lobby-invite-note { margin: 8px 0 0; font-size: 13px; color: var(--text-muted); text-align: center; line-height: 1.5; }
+.lobby-invite-note code {
+  background: var(--bg-raised); border: 1px solid var(--border); border-radius: 7px;
+  padding: 2px 8px; color: var(--text); font-size: 12px;
+}
+.lobby-invite-skip { align-self: center; margin-top: 2px; }
+
+.invite-btn {
+  background: var(--bg-raised); color: var(--sky);
+  border: 1px solid rgba(78, 168, 222, 0.35); border-radius: var(--r-pill);
+  padding: 6px 13px; font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 12.5px;
+  cursor: pointer; transition: border-color 0.15s ease, transform 0.1s ease;
+}
+.invite-btn:hover { border-color: var(--sky); }
+.invite-btn:active { transform: scale(0.96); }
