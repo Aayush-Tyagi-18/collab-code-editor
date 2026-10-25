@@ -105,6 +105,7 @@ function rejectUpgrade(socket, code, text) {
 // Supabase fetch) instead of fighting over one real process.
 function createApp({
   dbDir,
+  persistence = null,
   allowedOrigin = '*',
   supabaseUrl = '',
   supabaseAnonKey = '',
@@ -115,9 +116,9 @@ function createApp({
   userCacheMs = 60000,
   roomCreateLimit = { limit: 10, windowMs: 60 * 60 * 1000 }
 } = {}) {
-  if (!dbDir) throw new Error('createApp requires a dbDir');
+  if (!dbDir && !persistence) throw new Error('createApp requires a dbDir (or a persistence)');
 
-  const ldb = new LeveldbPersistence(dbDir);
+  const ldb = persistence || new LeveldbPersistence(dbDir);
   const rooms = createRoomStore({ ldb, now });
   const getUser = createUserLookup({
     url: supabaseUrl,
@@ -129,25 +130,33 @@ function createApp({
   const mayCreateRoom = createRateLimiter({ ...roomCreateLimit, now });
 
   setPersistence({
-    bindState: async (docName, ydoc) => {
-      // ldb.getYDoc is async, so edits can land on `ydoc` while we're still
-      // awaiting it -- those updates fire before any listener is attached
-      // below and would otherwise be silently lost. Snapshotting and
-      // storing whatever has accumulated so far, before attaching the
-      // live listener, closes that race.
-      const persistedYdoc = await ldb.getYDoc(docName);
-      const accumulatedDuringLoad = Y.encodeStateAsUpdate(ydoc);
-      // Deliberately NOT awaited: an await here would reopen a gap between
-      // capturing this snapshot and attaching the listener below, which is
-      // exactly the race this is meant to close.
-      ldb.storeUpdate(docName, accumulatedDuringLoad);
-      Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(persistedYdoc));
-      ydoc.on('update', (update) => {
-        ldb.storeUpdate(docName, update);
-      });
-    },
-    writeState: async () => {}
-  });
+  bindState: async (docName, ydoc) => {
+    // ldb.getYDoc is async, so edits can land on `ydoc` while we're still
+    // awaiting it -- those updates fire before any listener is attached
+    // below and would otherwise be silently lost. Snapshotting and
+    // storing whatever has accumulated so far, before attaching the
+    // live listener, closes that race.
+    //
+    // A failed load must not become an unhandled rejection (that would take
+    // the whole process down): log it and carry on, still saving new edits.
+    let persistedYdoc = null;
+    try {
+      persistedYdoc = await ldb.getYDoc(docName);
+    } catch (err) {
+      console.error(`[persistence] could not load "${docName}":`, err && err.message);
+    }
+    const accumulatedDuringLoad = Y.encodeStateAsUpdate(ydoc);
+    // Deliberately NOT awaited: an await here would reopen a gap between
+    // capturing this snapshot and attaching the listener below, which is
+    // exactly the race this is meant to close.
+    ldb.storeUpdate(docName, accumulatedDuringLoad);
+    if (persistedYdoc) Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(persistedYdoc));
+    ydoc.on('update', (update) => {
+      ldb.storeUpdate(docName, update);
+    });
+  },
+  writeState: async () => {}
+});
 
   // A doc entry can exist purely from someone having connected (we
   // snapshot on bind to avoid losing a fast first edit), so "exists" means
