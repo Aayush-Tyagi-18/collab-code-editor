@@ -5,12 +5,14 @@ import Editor from './Editor.jsx';
 import Sandbox from './Sandbox.jsx';
 import VoicePanel from './VoicePanel.jsx';
 import ChatPanel from './ChatPanel.jsx';
-import { LANGUAGES, DEFAULT_LANGUAGE, getLanguage } from './languages.js';
+import FileTree from './FileTree.jsx';
+import InviteButton from './InviteButton.jsx';
 import { supabase } from './supabaseClient.js';
 import OwnerControls from './OwnerControls.jsx';
 import { useRoomState } from './useRoomState.js';
+import { useProject } from './useProject.js';
+import { getRunPayload } from './projectFiles.js';
 import { updateSettings, decideRequest, describeFailure } from './roomApi.js';
-import InviteButton from './InviteButton.jsx';
 
 const SERVER_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
 // ws://host -> http://host, wss://host -> https://host
@@ -18,13 +20,11 @@ const HTTP_URL = SERVER_URL.replace(/^ws/, 'http');
 
 export default function Room({ room, user, authSession, onLeave }) {
   const ydoc = useMemo(() => new Y.Doc(), [room]);
-  const ytext = useMemo(() => ydoc.getText('code'), [ydoc]);
-  const ymeta = useMemo(() => ydoc.getMap('meta'), [ydoc]);
 
   const [provider, setProvider] = useState(null);
   const [status, setStatus] = useState('connecting');
-  const [peers, setPeers] = useState([]);
-  const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+  const [synced, setSynced] = useState(false);
+  const [peerStates, setPeerStates] = useState([]); // [{ user, file }] for everyone else in the room
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -47,10 +47,19 @@ export default function Room({ room, user, authSession, onLeave }) {
     wsProvider.awareness.setLocalStateField('user', user);
 
     wsProvider.on('status', ({ status }) => setStatus(status));
+    // The project's files are only created once the room's existing content
+    // has arrived from the server (see useProject).
+    wsProvider.on('sync', (isSynced) => setSynced(Boolean(isSynced)));
+    setSynced(Boolean(wsProvider.synced));
 
     const updatePeers = () => {
-      const states = Array.from(wsProvider.awareness.getStates().values());
-      setPeers(states.map((s) => s.user).filter(Boolean));
+      const mine = wsProvider.awareness.clientID;
+      const states = Array.from(wsProvider.awareness.getStates().entries());
+      setPeerStates(
+        states
+          .filter(([, s]) => s && s.user)
+          .map(([clientId, s]) => ({ user: s.user, file: s.file || null, self: clientId === mine }))
+      );
     };
     wsProvider.awareness.on('change', updatePeers);
     updatePeers();
@@ -118,30 +127,28 @@ export default function Room({ room, user, authSession, onLeave }) {
   const answerRequest = (userId, decision) =>
     runOwnerAction(() => decideRequest(apiCtx(), room, userId, decision));
 
-  // The chosen language is shared state: everyone in the room sees the
-  // same language (and highlighting) the moment anyone switches it.
-  useEffect(() => {
-    const sync = () => setLanguage(getLanguage(ymeta.get('language')));
-    sync();
-    ymeta.observe(sync);
-    return () => ymeta.unobserve(sync);
-  }, [ymeta]);
+  // The project: several files in the shared document. Each person has their
+  // own open file; the language comes from the file's extension.
+  const project = useProject(ydoc, synced);
+  const activeId = project.active ? project.active.id : null;
 
-  const handleLanguageChange = (next) => {
-    if (next === language) return;
-    const prev = getLanguage(ymeta.get('language'));
-    const current = ytext.toString();
-    ydoc.transact(() => {
-      ymeta.set('language', next);
-      // Only swap in the new starter code if the buffer is empty or still
-      // holds the previous language's untouched template -- never
-      // overwrite something someone actually wrote.
-      if (current.trim() === '' || current === LANGUAGES[prev].template) {
-        ytext.delete(0, ytext.length);
-        ytext.insert(0, LANGUAGES[next].template);
-      }
-    });
-  };
+  // Tell everyone which file this person is in: it drives the dots in the
+  // file list (cursors already only show for people in the same file).
+  useEffect(() => {
+    if (provider) provider.awareness.setLocalStateField('file', activeId);
+  }, [provider, activeId]);
+
+  const peers = peerStates.map((p) => p.user);
+  const presence = useMemo(() => {
+    const byFile = {};
+    for (const p of peerStates) {
+      if (p.self || !p.file) continue;
+      (byFile[p.file] = byFile[p.file] || []).push(p.user);
+    }
+    return byFile;
+  }, [peerStates]);
+
+  const getRun = useCallback(() => (activeId ? getRunPayload(ydoc, activeId) : null), [ydoc, activeId]);
 
   const initials = (name) => (name || '?').slice(0, 2).toUpperCase();
 
@@ -153,27 +160,16 @@ export default function Room({ room, user, authSession, onLeave }) {
         </button>
         <div className="brand">collab</div>
         <div className="room-info">
-          <InviteButton room={room} />
           room <code>{room}</code>
         </div>
-        <div className="lang-toggle">
-          {Object.entries(LANGUAGES).map(([id, l]) => (
-            <button
-              key={id}
-              className={`lang-pill ${language === id ? 'lang-pill--active' : ''}`}
-              onClick={() => handleLanguageChange(id)}
-            >
-              {l.label}
-            </button>
-          ))}
-        </div>
+        <InviteButton room={room} />
         <span className={`live-badge ${status}`}>
           <span className="live-dot" />
           {status === 'connected' ? 'Live' : 'Connecting'}
         </span>
         {roomState && roomState.locked && (
           <span className="lock-pill" title="New people have to ask to join">
-             Locked
+            🔒 Locked
           </span>
         )}
         <div className="peers">
@@ -211,14 +207,32 @@ export default function Room({ room, user, authSession, onLeave }) {
       </header>
 
       <main className="main">
+        <FileTree
+          files={project.files}
+          activeId={activeId}
+          presence={presence}
+          notice={project.notice}
+          onSelect={project.select}
+          onCreate={project.create}
+          onRename={project.rename}
+          onDelete={project.remove}
+        />
         <div className="editor-wrap">
-          {provider ? (
-            <Editor ytext={ytext} awareness={provider.awareness} language={language} />
+          {provider && project.active ? (
+            <Editor
+              ytext={project.active.text}
+              awareness={provider.awareness}
+              language={project.active.language}
+            />
           ) : (
-            <div className="loading">Connecting…</div>
+            <div className="loading">{provider ? 'Loading project…' : 'Connecting…'}</div>
           )}
         </div>
-        <Sandbox ytext={ytext} language={language} />
+        <Sandbox
+          language={project.active ? project.active.language : 'javascript'}
+          fileName={project.active ? project.active.name : ''}
+          getRun={getRun}
+        />
       </main>
 
       <ChatPanel ychat={ychat} user={user} chatDisabled={chatDisabled} isOwner={isOwner} />

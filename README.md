@@ -5,8 +5,9 @@
 been idle the first connection can take 30–60s to wake up)
 
 A browser-based editor where multiple people write code together in real
-time — live cursors, in-browser code execution (JavaScript and Python), text
-chat and voice — behind real, email-verified accounts.
+time — live cursors, multi-file projects, in-browser code execution
+(JavaScript and Python), text chat and voice — behind real, email-verified
+accounts.
 
 ## Features
 
@@ -15,12 +16,19 @@ chat and voice — behind real, email-verified accounts.
 - **Accounts**: email + password sign-up with mandatory email verification
   (Supabase Auth). The sync server verifies every connection itself, so the
   UI can't be bypassed
-- **JavaScript and Python**, switchable per room (the choice is shared by
-  everyone in the room), executed in a sandbox in the browser
+- **Multi-file projects**: a file list beside the editor to add, rename and
+  delete `.js` and `.py` files. Everyone edits the same project live, each
+  person has their own open file, and dots in the list show who else is in each
+  file. Each file's language comes from its extension
+- **Run in the browser** (sandboxed): JavaScript runs the open file; Python files
+  can `import` each other, so `import helpers` finds `helpers.py`
 - **Text chat** that persists with the room
-- **Voice** (WebRTC): join/leave, mute, optional camera
+- **Voice** (WebRTC): join/leave, mute, optional camera, with clear errors and a
+  per-person indicator that shows whether audio actually connected
 - **Rooms**: create one, join by code, or reopen a recent one. Joining a code
   that doesn't exist yields an error rather than silently creating an empty room
+- **Invite links**: every room has a link (`/r/<code>`) that one click copies;
+  opening it takes you straight to a join card, after signing in if needed
 - **Rooms that survive restarts**: code, chat, owners, locks and member lists
   are stored in Postgres (Supabase), not on the server's disk, so a redeploy
   or restart doesn't wipe them
@@ -31,9 +39,22 @@ chat and voice — behind real, email-verified accounts.
 ## How it works
 
 - **Yjs** is a CRDT library. Every client holds a local `Y.Doc`; edits become
-  operations that merge deterministically, even out of order. The same doc
-  also holds the chat log (`Y.Array`) and the chosen language (`Y.Map`), so
-  those sync exactly like the code does.
+  operations that merge deterministically, even out of order. The room's
+  document holds the project's files, so they sync exactly like typing does.
+  Chat is a separate document (see Ownership and moderation).
+- **Project files.** The document has a map of files, each with a name and its
+  own `Y.Text`, so people editing different files never touch each other's
+  data, and the server stores all of it without knowing files exist. Rooms from
+  before multi-file support held a single text; the first client to open one
+  turns it into `main.js` or `main.py`. Two people opening a new room at the same
+  moment must not each create a first file, so that file has a fixed id and is
+  only created after the first sync with the server — both writes land on the
+  same key and merge into one. A shared document can't forbid two people
+  creating `utils.py` at the same instant, so duplicate names are made unique at
+  read time (`utils.py` and `utils_2.py`) and every client works out the same
+  names. File names are restricted to plain identifiers ending in `.js` or `.py`
+  (so a Python file is always importable and never a path), and malformed
+  entries written by a modified browser are ignored.
 - **y-websocket** relays those updates between clients through the Node server
   in `server/`, which saves them through a small storage layer so rooms survive
   restarts. The server never interprets code or chat — it moves opaque updates.
@@ -52,8 +73,10 @@ chat and voice — behind real, email-verified accounts.
   switched on, so the public Supabase API key cannot read them; only the server,
   using the database password, can.
 - **y-codemirror.next** binds the shared text to CodeMirror 6, including other
-  users' cursors (Yjs "awareness"). The language is swapped live through a
-  CodeMirror `Compartment`.
+  users' cursors (Yjs "awareness"). Switching files rebuilds the editor on that
+  file's text, and the language (from the file's extension) is applied through a
+  CodeMirror `Compartment`. A cursor is tied to one file's text, so people only
+  see each other's cursors while they are in the same file.
 - **Auth.** Supabase handles passwords and the verification email. The client
   sends its access token when opening the WebSocket; the server checks it with
   Supabase and requires a confirmed email *before* the connection is upgraded
@@ -74,7 +97,14 @@ chat and voice — behind real, email-verified accounts.
   `allow-same-origin` (so it can't touch cookies, storage or the page), in a
   Web Worker. Python uses Pyodide (Python compiled to WebAssembly), downloaded
   on first run. Stopping a run reloads the iframe, which kills the worker.
-  `input()` reads from a box of pre-supplied values.
+  The page sends the open file plus every Python file in the project. Before
+  each Python run the worker clears the previous run's files, writes the current
+  ones into Python's working folder, forgets any module imported earlier (so an
+  edit to `helpers.py` takes effect on the next run instead of a cached copy)
+  and runs the open file as `__main__`. Only plain module names are accepted as
+  file names, so nothing can be written outside that folder. JavaScript files
+  run on their own: there is no module loader inside the sandbox. `input()`
+  reads from a box of pre-supplied values.
 - **Voice** uses PeerJS (a WebRTC wrapper). Each client publishes its PeerJS ID
   through Yjs awareness, so peers discover each other and connect directly —
   audio doesn't pass through this project's servers. PeerJS's own shared TURN
@@ -82,7 +112,18 @@ chat and voice — behind real, email-verified accounts.
   the server can mint short-lived credentials for a dedicated
   [Metered](https://www.metered.ca) TURN relay (`GET /turn-credentials`, sign-in
   required), whose relay list typically includes port 443/TCP options for strict firewalls. If it isn't
-  configured, voice simply uses PeerJS's defaults.
+  configured, voice simply uses PeerJS's defaults. The panel gives up with a
+  readable message if the signaling service never answers (releasing the
+  microphone), explains microphone permission problems, and shows a dot per
+  person for whether their audio connected, since the name chips alone only say
+  who joined.
+- **Invite links.** A room's link is `/r/<code>`. Opening it signs you in first
+  if needed — the invite is remembered through sign-up and email confirmation
+  — and then shows a one-click join card. It goes through the same server door
+  as typing a code, so a locked room still makes the guest wait for the host: an
+  invite is not a key. Inside a room the address bar shows the same link. The
+  client's `vercel.json` rewrites `/r/<code>` to the app so the link also works
+  when opened directly.
 
 ## Run it locally
 
@@ -136,12 +177,20 @@ cd client && npm test   # Vitest
   afterwards, and the tables being private with row-level security on. A
   further 4 tests exercise the real `pg` driver and run when `TEST_DATABASE_URL`
   points at a Postgres server.
-- **Client (98 tests):** the API layer, polling hook, host panel, waiting screen,
-  chat panel, and the lobby and room screens (with the network and heavy children
-  faked), plus recent-rooms storage and the language registry.
-- **Not covered:** React components, the Pyodide sandbox, voice/WebRTC, and
-  real Supabase/Metered calls (those are faked). These need a browser-level
-  (e.g. Playwright) test layer.
+- **Client (260 tests):** the API layer, polling hook, host panel, waiting
+  screen, chat panel, and the lobby, room and app screens (with the network and
+  heavy children faked); the multi-file data model, including concurrent cases
+  simulated with several copies of a document (two people opening an empty room
+  at once, creating the same file name at once, deleting a file while someone is
+  typing in it); the file list; invite-link parsing and the sign-in and
+  address-bar behaviour; the voice panel's failure handling; and the sandbox —
+  the Python worker that ships in `sandbox.html` is run unchanged on a real
+  Python engine (Pyodide, a dev dependency) to check imports between files,
+  edits being picked up on the next run, `input()` and tracebacks, and the
+  page's message passing is checked in a fake browser.
+- **Not covered:** the CodeMirror editor component itself, real WebRTC audio,
+  real Supabase/Metered calls (those are faked), and anything in a real browser.
+  These need a browser-level (e.g. Playwright) test layer.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs install, tests and build for
 both packages on every push and pull request to `main`, plus a boot check that
@@ -151,8 +200,10 @@ which is the CD half.
 Writing the tests found real bugs: the persistence hook attached its
 save-listener only after loading existing data, so an edit made during that
 window could go unsaved (it now matches the reference implementation in
-`y-websocket`); and, while building host controls, an authorization check that
-answered `403` but let the change through anyway.
+`y-websocket`); while building host controls, an authorization check that
+answered `403` but let the change through anyway; and running the sandbox on a
+real Python engine showed that `input()` values never reached the Python worker
+and that `if __name__ == "__main__":` blocks silently never ran.
 
 ## Deployment
 
@@ -162,6 +213,8 @@ answered `403` but let the change through anyway.
 - **Database** → a Supabase project's Postgres, reached through its session
   pooler connection string. The server creates its own tables on startup.
 - **Client** (`client/`) → Vercel static Vite build (`npm run build`, output `dist`).
+  `client/vercel.json` rewrites `/r/<code>` to the app so invite links work when
+  opened directly.
 
 ## Known limitations
 
@@ -186,11 +239,20 @@ answered `403` but let the change through anyway.
 - **The database connection is encrypted, but the server's certificate is not
   verified**, because Supabase's pooler certificate is not in Node's default
   trust store.
+- **Multi-file projects are deliberately simple.** Flat file names (no
+  folders), only `.js` and `.py`, and up to 20 files. Python files can import each
+  other; JavaScript files can't, so a JavaScript file runs on its own. If two
+  people create the same file name at the same instant, one shows up as
+  `name_2.py`. The file limit is enforced in the browser only, because the server
+  relays opaque updates and can't see inside them.
 - **Two languages, browser-only.** Compiled languages would need sandboxed
   server-side execution (e.g. throwaway Docker containers). Python `input()`
   takes pre-supplied values rather than pausing live, because true blocking
   input needs `SharedArrayBuffer`, which requires site-wide cross-origin
   isolation headers.
+- **Invite links** need the app's rewrite rule on the host (included for
+  Vercel). Reloading inside a room shows the join card again, one click to
+  rejoin.
 - **Voice is a peer-to-peer mesh**, so it suits small rooms; each person
   connects to every other person. Default relays are shared and best-effort.
 - **Single server process.** Presence state and the in-memory copies of open
@@ -204,7 +266,7 @@ answered `403` but let the change through anyway.
 ## Ideas for next
 
 1. AI pair-programmer that joins a room as a participant and edits the shared doc
-2. Multi-file projects (a map of shared files per room)
+2. Folders and tabs for projects, and sharing a run's output with the whole room
 3. More host tools: remove a participant, transfer ownership, a push channel
    instead of polling
 4. Browser-level end-to-end tests

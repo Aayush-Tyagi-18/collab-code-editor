@@ -46,24 +46,92 @@
         importScripts(BASE + 'pyodide.js');
         const ready = loadPyodide({ indexURL: BASE });
         self.postMessage({ type: 'status', text: 'Loading Python runtime (first run only, ~10 MB)…' });
+
+        // The project's Python files are written into Python's working folder
+        // before each run, so `import helpers` finds helpers.py. Only names
+        // that look like plain module files are accepted, so a file can never
+        // be written anywhere else.
+        const HOME = '/home/pyodide';
+        const SAFE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}\.py$/;
+        let written = []; // file names written by the previous run
+
         self.onmessage = async (e) => {
           const pyodide = await ready;
           const out = [];
           pyodide.setStdout({ batched: (s) => out.push(s) });
           pyodide.setStderr({ batched: (s) => out.push(s) });
-          const globals = pyodide.globals.get('dict')();
+
+          // input() reads from a pre-supplied queue instead of pausing for
+          // real-time typing -- true synchronous blocking would need
+          // SharedArrayBuffer + cross-origin-isolation headers site-wide,
+          // which risks breaking other features (voice, fonts). When the
+          // values run out we report end-of-input, so Python raises its normal
+          // EOFError (and code that reads "until the input ends" works);
+          // throwing from here instead surfaces as an unhelpful
+          // "OSError: [Errno 29] I/O error".
+          const stdinQueue = Array.isArray(e.data.stdin) ? [...e.data.stdin] : [];
+          let stdinRanOut = false;
+          pyodide.setStdin({
+            stdin: () => {
+              if (stdinQueue.length === 0) {
+                stdinRanOut = true;
+                return null;
+              }
+              return stdinQueue.shift();
+            }
+          });
+
           try {
-            await pyodide.runPythonAsync(e.data.code, { globals });
-            self.postMessage({ type: 'done', ok: true, output: out.join('\n') });
+            // Start from a clean slate: delete last run's files, write the
+            // current ones, and forget any module Python imported earlier.
+            // Without this, editing helpers.py and running again would keep
+            // using the OLD version (Python caches imported modules), and a
+            // deleted file could still be imported.
+            for (const name of written) {
+              try {
+                pyodide.FS.unlink(HOME + '/' + name);
+              } catch (err) {
+                /* already gone */
+              }
+            }
+            const files = (Array.isArray(e.data.files) ? e.data.files : []).filter(
+              (f) => f && typeof f.name === 'string' && typeof f.code === 'string' && SAFE_NAME.test(f.name)
+            );
+            for (const f of files) pyodide.FS.writeFile(HOME + '/' + f.name, f.code);
+            const modules = [...new Set([...written, ...files.map((f) => f.name)].map((n) => n.replace(/\.py$/, '')))];
+            written = files.map((f) => f.name);
+            const prep = pyodide.globals.get('dict')();
+            try {
+              pyodide.runPython(
+                [
+                  'import sys, importlib',
+                  'sys.dont_write_bytecode = True', // never leave a stale .pyc behind
+                  `if "${HOME}" not in sys.path: sys.path.insert(0, "${HOME}")`,
+                  `for _m in ${JSON.stringify(modules)}: sys.modules.pop(_m, None)`,
+                  'importlib.invalidate_caches()'
+                ].join('\n'),
+                { globals: prep }
+              );
+            } finally {
+              prep.destroy();
+            }
+
+            const globals = pyodide.globals.get('dict')();
+            globals.set('__name__', '__main__'); // so `if __name__ == "__main__":` runs
+            try {
+              const filename = SAFE_NAME.test(e.data.fileName || '') ? e.data.fileName : '<exec>';
+              await pyodide.runPythonAsync(e.data.code, { globals, filename });
+              self.postMessage({ type: 'done', ok: true, output: out.join('\n') });
+            } finally {
+              globals.destroy();
+            }
           } catch (err) {
-            self.postMessage({
-              type: 'done',
-              ok: false,
-              output: out.join('\n'),
-              error: String((err && err.message) || err)
-            });
-          } finally {
-            globals.destroy();
+            let message = String((err && err.message) || err);
+            if (stdinRanOut && /EOFError/.test(message)) {
+              message +=
+                '\n\ninput() ran out of the values in the Input box. Add more lines to it and run again.';
+            }
+            self.postMessage({ type: 'done', ok: false, output: out.join('\n'), error: message });
           }
         };
       }
@@ -77,7 +145,10 @@
         parent.postMessage(msg, '*');
       }
 
-      function runInWorker(worker, id, code, oneShot) {
+      // `payload` is everything the worker needs for this run: the code, and
+      // for Python also the input() values, the project's files and the name
+      // of the file being run.
+      function runInWorker(worker, id, payload, oneShot) {
         worker.onmessage = (e) => {
           const d = e.data || {};
           if (d.type === 'status') return reply({ type: 'status', id, text: d.text });
@@ -88,19 +159,20 @@
           reply({ type: 'done', id, ok: false, output: '', error: e.message || 'Worker failed to start' });
           if (oneShot) worker.terminate();
         };
-        worker.postMessage({ code });
+        worker.postMessage(payload);
       }
 
       window.addEventListener('message', (e) => {
         if (e.source !== parent) return;
-        const { type, id, language, code } = e.data || {};
+        const { type, id, language, code, stdin, files, fileName } = e.data || {};
         if (type !== 'run') return;
+        const payload = { code, stdin, files, fileName };
         try {
           if (language === 'javascript') {
-            runInWorker(new Worker(workerUrl(jsWorkerMain)), id, code, true);
+            runInWorker(new Worker(workerUrl(jsWorkerMain)), id, payload, true);
           } else if (language === 'python') {
             pyWorker = pyWorker || new Worker(workerUrl(pyWorkerMain));
-            runInWorker(pyWorker, id, code, false);
+            runInWorker(pyWorker, id, payload, false);
           } else {
             reply({ type: 'done', id, ok: false, output: '', error: 'Unsupported language: ' + language });
           }

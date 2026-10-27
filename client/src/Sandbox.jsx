@@ -5,7 +5,10 @@ import { LANGUAGES, getLanguage } from './languages.js';
 // run downloads the Pyodide runtime (~10 MB).
 const LIMITS_MS = { javascript: 10000, python: 90000 };
 
-export default function Sandbox({ ytext, language }) {
+// language / fileName describe the open file (shown in the toolbar). getRun()
+// is called when Run is pressed and returns what to execute right then:
+// { language, fileName, code, files } -- see getRunPayload in projectFiles.js.
+export default function Sandbox({ language, fileName = '', getRun }) {
   const lang = LANGUAGES[getLanguage(language)];
   const iframeRef = useRef(null);
   const readyRef = useRef(false);
@@ -15,6 +18,8 @@ export default function Sandbox({ ytext, language }) {
   const [frameKey, setFrameKey] = useState(0);
   const [running, setRunning] = useState(false);
   const [output, setOutput] = useState('Run your code to see output here.');
+  const [showStdin, setShowStdin] = useState(false);
+  const [stdinText, setStdinText] = useState('');
 
   const finish = useCallback((text) => {
     if (runRef.current?.timer) clearTimeout(runRef.current.timer);
@@ -58,20 +63,29 @@ export default function Sandbox({ ytext, language }) {
   };
 
   const run = () => {
-    const code = ytext.toString();
-    if (!code.trim()) {
+    const payload = getRun ? getRun() : null;
+    if (!payload || !payload.code.trim()) {
       setOutput('Nothing to run yet — write some code first.');
       return;
     }
     setRunning(true);
     setOutput('Running…');
     const id = ++idRef.current;
-    const ms = LIMITS_MS[getLanguage(language)] || 10000;
+    const runLanguage = getLanguage(payload.language);
+    const ms = LIMITS_MS[runLanguage] || 10000;
     runRef.current = {
       id,
       timer: setTimeout(() => stop(`Stopped: took longer than ${ms / 1000}s.`), ms)
     };
-    send({ type: 'run', id, language: getLanguage(language), code });
+    send({
+      type: 'run',
+      id,
+      language: runLanguage,
+      code: payload.code,
+      fileName: payload.fileName,
+      files: payload.files,
+      stdin: stdinText.split('\n')
+    });
   };
 
   return (
@@ -85,8 +99,25 @@ export default function Sandbox({ ytext, language }) {
             ■ Stop
           </button>
         )}
-        <span className="sandbox-note">{lang.label} · runs in your browser</span>
+        <span className="sandbox-note">
+          {fileName ? `${fileName} · ` : ''}
+          {lang.label} · runs in your browser
+        </span>
+        {getLanguage(language) === 'python' && (
+          <button className="stdin-toggle" onClick={() => setShowStdin((s) => !s)}>
+            {showStdin ? 'Hide input' : '+ Input'}
+          </button>
+        )}
       </div>
+      {showStdin && (
+        <textarea
+          className="stdin-box"
+          placeholder={'Values for input(), one per line\ne.g.\nAlice\n25'}
+          value={stdinText}
+          onChange={(e) => setStdinText(e.target.value)}
+          rows={3}
+        />
+      )}
       <pre className="sandbox-output">{output}</pre>
       <iframe
         key={frameKey}
