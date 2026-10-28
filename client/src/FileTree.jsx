@@ -6,8 +6,9 @@ const BADGE = { javascript: 'JS', python: 'PY' };
 // The room's file list: pick a file, add one, rename or delete. `presence`
 // maps a file id to the other people currently in it, shown as coloured dots.
 // All the real work (and the rules) live in projectFiles.js; this only shows
-// state and reports what the person did.
-export default function FileTree({ files, activeId, presence = {}, notice = '', onSelect, onCreate, onRename, onDelete }) {
+// state and reports what the person did. `onCollapse` (optional) adds a button
+// that tucks the whole list away.
+export default function FileTree({ files, activeId, presence = {}, notice = '', onSelect, onCreate, onRename, onDelete, onCollapse }) {
   const [adding, setAdding] = useState(false);
   const [ext, setExt] = useState('py');
   const [draft, setDraft] = useState('');
@@ -80,18 +81,25 @@ export default function FileTree({ files, activeId, presence = {}, notice = '', 
     <aside className="file-tree" aria-label="Project files">
       <div className="ft-header">
         <span>Files</span>
-        <button
-          className="ft-add"
-          onClick={() => {
-            stop();
-            setAdding(true);
-          }}
-          disabled={files.length >= MAX_FILES}
-          title={files.length >= MAX_FILES ? `At most ${MAX_FILES} files` : 'New file'}
-          aria-label="New file"
-        >
-          +
-        </button>
+        <span className="ft-header-actions">
+          <button
+            className="ft-add"
+            onClick={() => {
+              stop();
+              setAdding(true);
+            }}
+            disabled={files.length >= MAX_FILES}
+            title={files.length >= MAX_FILES ? `At most ${MAX_FILES} files` : 'New file'}
+            aria-label="New file"
+          >
+            +
+          </button>
+          {onCollapse && (
+            <button className="ft-collapse" onClick={onCollapse} aria-label="Hide files" title="Hide files (Ctrl+B)">
+              ‹
+            </button>
+          )}
+        </span>
       </div>
 
       <ul className="ft-list">

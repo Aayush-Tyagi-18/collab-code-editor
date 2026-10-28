@@ -18,6 +18,28 @@ const SERVER_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
 // ws://host -> http://host, wss://host -> https://host
 const HTTP_URL = SERVER_URL.replace(/^ws/, 'http');
 
+const TREE_KEY = 'collab-files-collapsed';
+const PANE_KEY = 'collab-output-width';
+const PANE_DEFAULT = 380;
+const PANE_MIN = 260;
+const RAIL_BADGE = { javascript: 'JS', python: 'PY' };
+
+const readStored = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const writeStored = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable: the setting just won't be remembered */
+  }
+};
+const clampPane = (w) => Math.max(PANE_MIN, Math.min(w, Math.round(window.innerWidth * 0.7)));
+
 export default function Room({ room, user, authSession, onLeave }) {
   const ydoc = useMemo(() => new Y.Doc(), [room]);
 
@@ -27,6 +49,55 @@ export default function Room({ room, user, authSession, onLeave }) {
   const [peerStates, setPeerStates] = useState([]); // [{ user, file }] for everyone else in the room
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+
+  // Layout preferences, remembered per browser.
+  const [treeOpen, setTreeOpen] = useState(() => readStored(TREE_KEY) !== '1');
+  const [paneW, setPaneW] = useState(() => {
+    const saved = Number(readStored(PANE_KEY));
+    return saved >= PANE_MIN ? saved : PANE_DEFAULT;
+  });
+  useEffect(() => writeStored(TREE_KEY, treeOpen ? '0' : '1'), [treeOpen]);
+  useEffect(() => writeStored(PANE_KEY, String(paneW)), [paneW]);
+
+  const toggleTree = useCallback(() => setTreeOpen((o) => !o), []);
+
+  // Ctrl/Cmd+B shows or hides the file list (not while typing in a text box).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      toggleTree();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleTree]);
+
+  // Drag the divider to resize the output panel; double-click resets it.
+  const startDrag = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = paneW;
+    const move = (ev) => setPaneW(clampPane(startW + (startX - ev.clientX)));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('is-resizing');
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    document.body.classList.add('is-resizing');
+  };
+  const onResizerKey = (e) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setPaneW((w) => clampPane(w + 24));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setPaneW((w) => clampPane(w - 24));
+    }
+  };
 
   // Supabase refreshes the access token periodically (often right when a
   // backgrounded tab regains focus). We only need the token at the moment
@@ -207,16 +278,41 @@ export default function Room({ room, user, authSession, onLeave }) {
       </header>
 
       <main className="main">
-        <FileTree
-          files={project.files}
-          activeId={activeId}
-          presence={presence}
-          notice={project.notice}
-          onSelect={project.select}
-          onCreate={project.create}
-          onRename={project.rename}
-          onDelete={project.remove}
-        />
+        {treeOpen ? (
+          <FileTree
+            files={project.files}
+            activeId={activeId}
+            presence={presence}
+            notice={project.notice}
+            onSelect={project.select}
+            onCreate={project.create}
+            onRename={project.rename}
+            onDelete={project.remove}
+            onCollapse={toggleTree}
+          />
+        ) : (
+          <nav className="tree-rail" aria-label="Project files (collapsed)">
+            <button className="rail-toggle" onClick={toggleTree} aria-label="Show files" title="Show files (Ctrl+B)">
+              ›
+            </button>
+            {project.files.map((f) => {
+              const here = presence[f.id] || [];
+              return (
+                <button
+                  key={f.id}
+                  className={`rail-file rail-file--${f.language} ${f.id === activeId ? 'rail-file--active' : ''}`}
+                  onClick={() => project.select(f.id)}
+                  aria-label={f.name}
+                  aria-current={f.id === activeId ? 'true' : undefined}
+                  title={f.name}
+                >
+                  {RAIL_BADGE[f.language]}
+                  {here.length > 0 && <span className="rail-dot" style={{ backgroundColor: here[0].color }} />}
+                </button>
+              );
+            })}
+          </nav>
+        )}
         <div className="editor-wrap">
           {provider && project.active ? (
             <Editor
@@ -228,11 +324,23 @@ export default function Room({ room, user, authSession, onLeave }) {
             <div className="loading">{provider ? 'Loading project…' : 'Connecting…'}</div>
           )}
         </div>
-        <Sandbox
-          language={project.active ? project.active.language : 'javascript'}
-          fileName={project.active ? project.active.name : ''}
-          getRun={getRun}
+        <div
+          className="resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize output panel"
+          tabIndex={0}
+          onPointerDown={startDrag}
+          onDoubleClick={() => setPaneW(PANE_DEFAULT)}
+          onKeyDown={onResizerKey}
         />
+        <div className="sandbox-shell" style={{ width: paneW }}>
+          <Sandbox
+            language={project.active ? project.active.language : 'javascript'}
+            fileName={project.active ? project.active.name : ''}
+            getRun={getRun}
+          />
+        </div>
       </main>
 
       <ChatPanel ychat={ychat} user={user} chatDisabled={chatDisabled} isOwner={isOwner} />

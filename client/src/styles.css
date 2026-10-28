@@ -604,3 +604,164 @@ button { font-family: inherit; }
   padding: 3px 10px; font-size: 11.5px; cursor: pointer;
 }
 .ft-message { margin: 0; padding: 8px 12px 12px; font-size: 12px; color: var(--sun); line-height: 1.4; }
+
+/* ===========================================================
+   UI polish: collapsible files, play button, input chip,
+   output status bar, draggable divider.
+   Same palette and fonts as before; this only reshapes things.
+   =========================================================== */
+
+@keyframes panel-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ring-pulse { 0% { opacity: 0.7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.55); } }
+
+/* ---------- Files: header actions, collapse button, rail ---------- */
+.file-tree { animation: panel-in 0.2s ease; }
+.ft-header-actions { display: flex; align-items: center; gap: 6px; }
+.ft-collapse {
+  background: none; border: 1px solid transparent; color: var(--text-faint);
+  width: 24px; height: 24px; padding: 0; border-radius: var(--r-pill);
+  font-size: 18px; line-height: 1; cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.ft-collapse:hover { color: var(--text); background: var(--bg-raised); border-color: var(--border-hi); }
+.ft-row { transition: background 0.15s ease, transform 0.15s ease; }
+.ft-row:not(.ft-row--active):hover { transform: translateX(2px); }
+
+.tree-rail {
+  width: 48px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 10px 0; overflow-y: auto;
+  background: var(--bg-surface); border-right: 1px solid var(--border);
+  animation: panel-in 0.2s ease;
+}
+.rail-toggle {
+  width: 26px; height: 26px; padding: 0; margin-bottom: 4px; border-radius: var(--r-pill);
+  background: var(--bg-raised); color: var(--text-muted); border: 1px solid var(--border);
+  font-size: 18px; line-height: 1; cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+.rail-toggle:hover { color: var(--text); border-color: var(--border-hi); }
+.rail-toggle:active { transform: scale(0.94); }
+.rail-file {
+  position: relative; width: 32px; height: 32px; padding: 0; border: none; border-radius: 10px;
+  font-family: 'Poppins', sans-serif; font-size: 10px; font-weight: 700; color: #15111f; cursor: pointer;
+  opacity: 0.5; transition: opacity 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+.rail-file--javascript { background: var(--sun); }
+.rail-file--python { background: var(--sky); }
+.rail-file:hover { opacity: 0.9; transform: translateY(-1px); }
+.rail-file--active { opacity: 1; box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--coral); }
+.rail-dot {
+  position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%;
+  border: 2px solid var(--bg-surface);
+}
+
+/* ---------- Draggable divider between editor and output ---------- */
+.editor-wrap { flex: 1 1 0; }
+.resizer {
+  position: relative; z-index: 5; width: 6px; flex-shrink: 0; margin: 0 -3px; cursor: col-resize;
+}
+.resizer::after {
+  content: ''; position: absolute; left: 2px; top: 50%; width: 2px; height: 36px; border-radius: 2px;
+  transform: translateY(-50%); background: var(--border-hi);
+  transition: background 0.15s ease, height 0.15s ease;
+}
+.resizer:hover::after, .resizer:focus-visible::after, body.is-resizing .resizer::after {
+  background: var(--coral); height: 64px;
+}
+.resizer:focus { outline: none; }
+body.is-resizing { user-select: none; cursor: col-resize; }
+.sandbox-shell { flex: none; display: flex; min-width: 260px; max-width: 70vw; }
+.sandbox-shell .sandbox-pane { flex: 1; min-width: 0; }
+
+/* ---------- Run button: a round play button that becomes stop ---------- */
+.sandbox-toolbar .run-btn {
+  position: relative; flex-shrink: 0; width: 36px; height: 36px; padding: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--mint); color: #0b1f18;
+  box-shadow: 0 6px 16px -6px rgba(6, 214, 160, 0.75);
+  transition: transform 0.12s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.sandbox-toolbar .run-btn svg { margin-left: 2px; } /* a triangle looks centred a touch right of centre */
+.sandbox-toolbar .run-btn:hover:not(:disabled) { transform: scale(1.08); box-shadow: 0 8px 20px -6px rgba(6, 214, 160, 0.95); }
+.sandbox-toolbar .run-btn--stop { background: var(--coral); color: #2a0f0a; box-shadow: 0 6px 16px -6px rgba(255, 107, 91, 0.75); }
+.sandbox-toolbar .run-btn--stop svg { margin-left: 0; }
+.run-btn--running::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--coral);
+  animation: ring-pulse 1.2s ease-out infinite; pointer-events: none;
+}
+.sandbox-toolbar .run-btn:focus-visible, .sandbox-toolbar .stdin-toggle:focus-visible, .out-btn:focus-visible {
+  outline: 2px solid var(--sun); outline-offset: 2px;
+}
+
+.sandbox-note {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---------- Input chip (replaces the big green "Hide input" button) ---------- */
+.sandbox-toolbar .stdin-toggle {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: 0; white-space: nowrap;
+  background: var(--bg-raised); color: var(--text-muted);
+  border: 1px solid var(--border); border-radius: var(--r-pill);
+  padding: 5px 11px; font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 11.5px;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+.sandbox-toolbar .stdin-toggle:hover:not(:disabled) { color: var(--text); border-color: var(--sky); filter: none; }
+.sandbox-toolbar .stdin-toggle[aria-expanded='true'] {
+  color: var(--sky); border-color: rgba(78, 168, 222, 0.5); background: rgba(78, 168, 222, 0.1);
+}
+.stdin-count {
+  background: var(--sky); color: #0b1a24; border-radius: var(--r-pill);
+  font-size: 10px; font-weight: 700; padding: 0 6px; line-height: 16px;
+}
+
+/* ---------- Input panel (the box itself) ---------- */
+.stdin-panel {
+  margin: 10px 14px 4px; overflow: hidden; border-radius: var(--r-sm);
+  background: var(--bg-void); border: 1px solid var(--border); border-left: 3px solid var(--sky);
+  animation: drop-in 0.18s ease; transition: border-color 0.15s ease;
+}
+.stdin-panel:focus-within { border-color: rgba(78, 168, 222, 0.65); }
+.stdin-head {
+  display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px;
+  font-family: 'Poppins', sans-serif; font-size: 11px; color: var(--text-faint);
+  border-bottom: 1px solid var(--border);
+}
+.stdin-head code { color: var(--sky); font-size: 11px; }
+.sandbox-pane .stdin-box {
+  display: block; width: 100%; min-height: 64px; padding: 8px 10px;
+  background: transparent; color: var(--text); border: none; outline: none; resize: vertical;
+  font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.55;
+}
+.sandbox-pane .stdin-box::placeholder { color: var(--text-faint); }
+
+/* ---------- Output: status bar + output text ---------- */
+.output-bar {
+  display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 14px;
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  font-family: 'Poppins', sans-serif; font-size: 11.5px; color: var(--text-muted);
+}
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); flex-shrink: 0; }
+.status--running .status-dot { background: var(--sun); animation: live-pulse 1s ease-in-out infinite; }
+.status--ok .status-dot { background: var(--mint); }
+.status--ok .status-text { color: var(--mint); }
+.status--error .status-dot { background: var(--coral); }
+.status--error .status-text { color: var(--coral); }
+.status--stopped .status-dot { background: var(--sun); }
+.output-actions { margin-left: auto; display: flex; gap: 2px; }
+.out-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  background: none; border: none; border-radius: 8px; color: var(--text-faint); cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.out-btn:hover:not(:disabled) { color: var(--text); background: var(--bg-raised); }
+.out-btn:disabled { opacity: 0.35; cursor: default; }
+.sandbox-pane .sandbox-output { animation: fade-in 0.15s ease; }
+.sandbox-pane .sandbox-output.is-idle { color: var(--text-faint); }
+.sandbox-pane .sandbox-output.is-error { color: #ffb4ab; }
+
+@media (prefers-reduced-motion: reduce) {
+  .file-tree, .tree-rail, .stdin-panel, .sandbox-pane .sandbox-output, .run-btn--running::after { animation: none; }
+  .ft-row, .rail-file, .sandbox-toolbar .run-btn { transition: none; }
+}
