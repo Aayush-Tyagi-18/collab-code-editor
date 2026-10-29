@@ -765,3 +765,25 @@ body.is-resizing { user-select: none; cursor: col-resize; }
   .file-tree, .tree-rail, .stdin-panel, .sandbox-pane .sandbox-output, .run-btn--running::after { animation: none; }
   .ft-row, .rail-file, .sandbox-toolbar .run-btn { transition: none; }
 }
+
+/* Social sign-in buttons on the auth screen */
+.oauth-buttons { display: flex; flex-direction: column; gap: 10px; }
+.oauth-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: var(--bg-raised); color: var(--text);
+  border: 1px solid var(--border-hi); border-radius: var(--r-pill);
+  padding: 10px 14px; font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 13.5px;
+  cursor: pointer; transition: border-color 0.15s ease, transform 0.1s ease, background 0.15s ease;
+}
+.oauth-btn:hover:not(:disabled) { transform: translateY(-1px); background: #2f2548; }
+.oauth-btn--github:hover:not(:disabled) { border-color: var(--text); }
+.oauth-btn--google:hover:not(:disabled) { border-color: var(--sky); }
+.oauth-btn:active:not(:disabled) { transform: scale(0.98); }
+.oauth-btn:disabled { opacity: 0.55; cursor: default; }
+.oauth-btn:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+
+.auth-divider {
+  display: flex; align-items: center; gap: 12px; margin: 18px 0 16px;
+  font-size: 11.5px; color: var(--text-faint);
+}
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
