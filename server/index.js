@@ -1,5 +1,6 @@
 const { createApp } = require('./app');
 const { createPgPersistence, connectPostgres } = require('./pgPersistence');
+const { createLlm } = require('./llm');
 
 const PORT = process.env.PORT || 1234;
 const DB_DIR = process.env.DB_DIR || './rooms-db';
@@ -9,6 +10,13 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 const METERED_DOMAIN = process.env.METERED_DOMAIN || '';
 const METERED_SECRET_KEY = process.env.METERED_SECRET_KEY || '';
+// Optional AI helper. Defaults target Groq's free tier; any OpenAI-compatible
+// provider works by changing AI_BASE_URL and AI_MODEL.
+const AI_API_KEY = process.env.AI_API_KEY || process.env.GROQ_API_KEY || '';
+const AI_BASE_URL = process.env.AI_BASE_URL || undefined;
+const AI_MODEL = process.env.AI_MODEL || 'llama-3.3-70b-versatile';
+const AI_FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL || 'llama-3.1-8b-instant';
+const AI_DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 700;
 
 async function main() {
   // With DATABASE_URL set, rooms live in Postgres and survive restarts and
@@ -26,6 +34,8 @@ async function main() {
     }
   }
 
+  const llm = createLlm({ apiKey: AI_API_KEY, baseUrl: AI_BASE_URL, model: AI_MODEL, fallbackModel: AI_FALLBACK_MODEL });
+
   const { server, ldb } = createApp({
     dbDir: DB_DIR,
     persistence,
@@ -33,7 +43,9 @@ async function main() {
     supabaseUrl: SUPABASE_URL,
     supabaseAnonKey: SUPABASE_ANON_KEY,
     meteredDomain: METERED_DOMAIN,
-    meteredSecretKey: METERED_SECRET_KEY
+    meteredSecretKey: METERED_SECRET_KEY,
+    llm,
+    aiOptions: { limits: { perDay: AI_DAILY_LIMIT } }
   });
 
   server.listen(PORT, () => {
@@ -47,6 +59,11 @@ async function main() {
       SUPABASE_URL
         ? 'Auth verification enabled via Supabase.'
         : 'WARNING: SUPABASE_URL not set — every websocket connection will be REJECTED (set SUPABASE_URL and SUPABASE_ANON_KEY).'
+    );
+    console.log(
+      llm
+        ? `AI helper enabled (model ${AI_MODEL}).`
+        : 'AI helper not configured (optional: set AI_API_KEY, e.g. a free Groq key).'
     );
     console.log(
       METERED_DOMAIN && METERED_SECRET_KEY

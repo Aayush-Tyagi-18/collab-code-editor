@@ -4,7 +4,7 @@
 //
 // ctx = { baseUrl, token }
 
-async function request({ baseUrl, token }, method, path, body) {
+export async function request({ baseUrl, token }, method, path, body) {
   try {
     const headers = { Authorization: `Bearer ${token}` };
     if (body !== undefined) headers['Content-Type'] = 'application/json';

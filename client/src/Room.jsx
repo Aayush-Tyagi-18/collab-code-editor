@@ -5,13 +5,15 @@ import Editor from './Editor.jsx';
 import Sandbox from './Sandbox.jsx';
 import VoicePanel from './VoicePanel.jsx';
 import ChatPanel from './ChatPanel.jsx';
+import AiPanel from './AiPanel.jsx';
 import FileTree from './FileTree.jsx';
 import InviteButton from './InviteButton.jsx';
 import { supabase } from './supabaseClient.js';
 import OwnerControls from './OwnerControls.jsx';
 import { useRoomState } from './useRoomState.js';
 import { useProject } from './useProject.js';
-import { getRunPayload } from './projectFiles.js';
+import { getRunPayload, listFiles } from './projectFiles.js';
+import { restoreText } from './aiRevert.js';
 import { updateSettings, decideRequest, describeFailure } from './roomApi.js';
 
 const SERVER_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
@@ -221,6 +223,15 @@ export default function Room({ room, user, authSession, onLeave }) {
 
   const getRun = useCallback(() => (activeId ? getRunPayload(ydoc, activeId) : null), [ydoc, activeId]);
 
+  // "Undo" for an AI edit: only works if nobody has touched the file since.
+  const revertAiEdit = useCallback(
+    (fileId, before, after) => {
+      const file = listFiles(ydoc).find((f) => f.id === fileId);
+      return Boolean(file) && restoreText(file.text, before, after);
+    },
+    [ydoc]
+  );
+
   const initials = (name) => (name || '?').slice(0, 2).toUpperCase();
 
   return (
@@ -247,11 +258,11 @@ export default function Room({ room, user, authSession, onLeave }) {
           {peers.map((p, i) => (
             <span
               key={i}
-              className="peer-avatar"
+              className={`peer-avatar ${p.isAI ? 'peer-avatar--ai' : ''}`}
               style={{ backgroundColor: p.color }}
-              title={p.name}
+              title={p.isAI ? `${p.name} (AI helper)` : p.name}
             >
-              {initials(p.name)}
+              {p.isAI ? '✨' : initials(p.name)}
             </span>
           ))}
         </div>
@@ -343,6 +354,14 @@ export default function Room({ room, user, authSession, onLeave }) {
         </div>
       </main>
 
+      <AiPanel
+        baseUrl={HTTP_URL}
+        getToken={getToken}
+        room={room}
+        fileId={activeId}
+        fileName={project.active ? project.active.name : ''}
+        onRevert={revertAiEdit}
+      />
       <ChatPanel ychat={ychat} user={user} chatDisabled={chatDisabled} isOwner={isOwner} />
     </div>
   );

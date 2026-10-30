@@ -3,12 +3,13 @@ const crypto = require('crypto');
 const WebSocket = require('ws');
 const Y = require('yjs');
 const decoding = require('lib0/decoding');
-const { setupWSConnection, setPersistence } = require('y-websocket/bin/utils');
+const { setupWSConnection, setPersistence, getYDoc } = require('y-websocket/bin/utils');
 const { LeveldbPersistence } = require('y-leveldb');
 const { createUserLookup } = require('./verifyToken');
 const { getTurnIceServers } = require('./turnCredentials');
 const { createRoomStore, decideAccess } = require('./roomStore');
 const { createRateLimiter } = require('./rateLimit');
+const { createAiRoutes } = require('./aiRoutes');
 
 const ROOM_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // Chat lives in its own document ("<room>~chat") so the server can make it
@@ -114,10 +115,15 @@ function createApp({
   fetchImpl = fetch,
   now = Date.now,
   userCacheMs = 60000,
-  roomCreateLimit = { limit: 10, windowMs: 60 * 60 * 1000 }
+  roomCreateLimit = { limit: 10, windowMs: 60 * 60 * 1000 },
+  llm = null,
+  aiOptions = {}
 } = {}) {
   if (!dbDir && !persistence) throw new Error('createApp requires a dbDir (or a persistence)');
 
+  // `ldb` is anything with LeveldbPersistence's surface (getYDoc, storeUpdate,
+  // getAllDocNames, getMeta, setMeta, destroy): LevelDB on local disk, or the
+  // Postgres-backed store (pgPersistence.js) in production.
   const ldb = persistence || new LeveldbPersistence(dbDir);
   const rooms = createRoomStore({ ldb, now });
   const getUser = createUserLookup({
@@ -128,9 +134,17 @@ function createApp({
     now
   });
   const mayCreateRoom = createRateLimiter({ ...roomCreateLimit, now });
+  const ai = createAiRoutes({ llm, now, ...aiOptions });
 
-  setPersistence({
-  bindState: async (docName, ydoc) => {
+  // y-websocket starts loading a room's saved contents the first time it is
+  // opened but does NOT wait for it before syncing the first client. With a
+  // networked database that meant the first person back after a restart could
+  // be handed an empty room, and their browser would then create a fresh
+  // starter file that could overwrite the real one. So remember each room's
+  // loading promise, and make connections wait for it (see the upgrade handler).
+  const loaded = new WeakMap(); // shared document -> Promise that settles once it is loaded
+
+  const bindOnce = async (docName, ydoc) => {
     // ldb.getYDoc is async, so edits can land on `ydoc` while we're still
     // awaiting it -- those updates fire before any listener is attached
     // below and would otherwise be silently lost. Snapshotting and
@@ -154,9 +168,16 @@ function createApp({
     ydoc.on('update', (update) => {
       ldb.storeUpdate(docName, update);
     });
-  },
-  writeState: async () => {}
-});
+  };
+
+  setPersistence({
+    bindState: (docName, ydoc) => {
+      const done = bindOnce(docName, ydoc);
+      loaded.set(ydoc, done);
+      return done;
+    },
+    writeState: async () => {}
+  });
 
   // A doc entry can exist purely from someone having connected (we
   // snapshot on bind to avoid losing a fast first edit), so "exists" means
@@ -203,7 +224,7 @@ function createApp({
     }
 
     const match = url.pathname.match(
-      /^\/rooms\/([^/]+)(?:\/(join|access|state|settings)|\/requests\/([^/]+)\/(admit|deny))?$/
+      /^\/rooms\/([^/]+)(?:\/(join|access|state|settings|ai)|\/requests\/([^/]+)\/(admit|deny))?$/
     );
     if (!match) return sendJson(res, 404, { error: 'Not found.' });
     const [, room, action, targetId, decision] = match;
@@ -229,6 +250,18 @@ function createApp({
       }
       const status = rooms.requestEntry(room, { userId: user.id, name: body.name, email: user.email });
       return sendJson(res, 200, { status });
+    }
+
+    if (action === 'ai' && req.method === 'POST') {
+      if (decideAccess(settings, user.id) !== 'allowed') return sendJson(res, 403, { error: 'Not in this room.' });
+      let body;
+      try {
+        body = await readJson(req);
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid request body.' });
+      }
+      const out = await ai.handle({ room, user, body });
+      return sendJson(res, out.status, out.body);
     }
 
     if (action === 'access' && req.method === 'GET') {
@@ -309,6 +342,13 @@ function createApp({
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);
 
+      // Lets the client know whether to show the AI helper at all.
+      if (req.method === 'GET' && url.pathname === '/ai/status') {
+        const authed = await getUser(bearerToken(req, url));
+        if (!authed) return sendJson(res, 401, { error: 'Sign in required.' });
+        return sendJson(res, 200, ai.status());
+      }
+
       if (url.pathname === '/rooms' || url.pathname.startsWith('/rooms/')) {
         return await handleRooms(req, res, url);
       }
@@ -368,6 +408,11 @@ function createApp({
       // Connected directly while the room was open: count them as a member
       // so locking the room later doesn't lock them out.
       if (settings) await rooms.addMember(parsed.room, user.id);
+
+      // Hold the connection at the door until the room's saved contents are
+      // in memory, so the first thing a client is synced is the real room.
+      await loaded.get(getYDoc((req.url || '').slice(1).split('?')[0]));
+      if (socket.destroyed) return; // they gave up while we were loading
 
       wss.handleUpgrade(req, socket, head, (ws) => {
         if (parsed.isChat && settings) guardChatWrites(ws, settings, user.id);
