@@ -32,6 +32,15 @@ accounts.
 - **Rooms that survive restarts**: code, chat, owners, locks and member lists
   are stored in Postgres (Supabase), not on the server's disk, so a redeploy
   or restart doesn't wipe them
+- **Sign in with GitHub or Google**, as well as email and password. The
+  provider has already verified the address, so there is no confirmation email
+- **AI helper ("Bit")**: ask questions about the open file in private, or let Bit
+  edit it. Bit joins the room with its own cursor and types the change in where
+  everyone can watch; Undo puts the file back if nobody has touched it since.
+  It runs on a free model tier, entirely optional
+- **Room niceties**: a collapsible file list (Ctrl+B), a draggable divider that
+  resizes the output panel, a round play/stop button, and an output bar showing
+  how long a run took with Copy and Clear
 - **Host controls**: whoever creates a room owns it and can **lock** it (newcomers
   must ask to join; the host sees who is waiting and admits or denies them) and
   **turn chat off** (only the host can post). Both are enforced by the server
@@ -117,6 +126,32 @@ accounts.
   microphone), explains microphone permission problems, and shows a dot per
   person for whether their audio connected, since the name chips alone only say
   who joined.
+- **Loading before syncing.** `y-websocket` starts loading a room's saved
+  contents when it is first opened but does not wait for the load before
+  syncing the first client. With a networked database, the first person back
+  after a restart could be handed an empty room, and their browser would then
+  create a fresh starter file that could overwrite the real one (reproduced:
+  7 times in 12 with a database that took 400 ms). The server now remembers each
+  room's loading promise and holds a connection at the door until it has settled.
+- **Social sign-in.** Supabase does the OAuth round trip (`signInWithOAuth`) and
+  returns to the site root; an invite link is remembered separately in
+  `localStorage`, so it survives the trip. The server is unchanged: it still asks
+  Supabase who a token belongs to and still requires a confirmed email.
+- **AI helper.** Everything runs on the server, which holds the provider key.
+  `GET /ai/status` tells the client whether to show the helper at all. In **ask**
+  mode the server reads one file out of the room's shared document (never code
+  supplied by the browser), sends it to an OpenAI-compatible chat endpoint (Groq
+  by default; Gemini and others by changing environment variables) and returns
+  the answer. In **edit** mode it asks for the complete new file, works out the
+  smallest change (common start and end kept), checks nobody has typed in the
+  file since it read it, and then applies the change straight into the shared
+  `Y.Text`: the old part is deleted, the new part is typed in small chunks, and
+  Bit's presence is published through the server document's awareness (a user
+  entry, the file it is in, and a relative-position cursor the editor already
+  knows how to draw). Prompt injection is limited by construction: the model has
+  no tools, only one file is ever in play, and the only side effect is replacing
+  that file. Limits (per person, per room, per day) and one request at a time per
+  room protect a free tier.
 - **Invite links.** A room's link is `/r/<code>`. Opening it signs you in first
   if needed — the invite is remembered through sign-up and email confirmation
   — and then shows a one-click join card. It goes through the same server door
@@ -154,6 +189,9 @@ stores rooms in local LevelDB files, which is what you want for development
 | `server/.env` (local) / Render dashboard (deployed) | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Lets the server verify tokens. **If unset, every connection is rejected** |
 | Render dashboard (deployed) | `DATABASE_URL` | Postgres connection string (Supabase **session pooler**) where rooms are stored. If unset, rooms go to local LevelDB files (`DB_DIR`, default `./rooms-db`) and are lost when the host restarts. If set but unreachable, the server refuses to start rather than quietly falling back to disk |
 | same, optional | `METERED_DOMAIN`, `METERED_SECRET_KEY` | Dedicated TURN relay. Secret key stays server-side |
+| same, optional | `AI_API_KEY` (or `GROQ_API_KEY`) | Key for the AI helper. Without it the helper is simply not shown |
+| same, optional | `AI_BASE_URL`, `AI_MODEL`, `AI_FALLBACK_MODEL` | Any OpenAI-compatible provider (default Groq, `openai/gpt-oss-120b`, fallback `openai/gpt-oss-20b`). **Providers retire models**, so check these against the provider's current list if the helper stops working; the server warns at startup. When switching provider, set the fallback too |
+| same, optional | `AI_DAILY_LIMIT`, `AI_REASONING_EFFORT` | Daily request cap (default 700); `low` for reasoning models that otherwise use the whole reply budget thinking |
 
 `server/.env` is git-ignored; `npm start` (used by Render) reads real environment
 variables only.
@@ -165,7 +203,7 @@ cd server && npm test   # Node's built-in test runner
 cd client && npm test   # Vitest
 ```
 
-- **Server (106 tests):** token verification and its cache, the room store
+- **Server (153 tests):** token verification and its cache, the room store
   (ownership, members, knocks and their expiry), integration tests that boot
   real server instances on ephemeral ports — WebSocket auth gating, room
   persistence, the lock / knock / admit / deny flow, owner-only enforcement,
@@ -174,10 +212,14 @@ cd client && npm test   # Vitest
   real Postgres engine running in-process (PGlite): data surviving a "restart"
   of the whole server, history compaction, writes racing a compaction, the
   server staying up through a database outage and saving queued edits
-  afterwards, and the tables being private with row-level security on. A
+  afterwards, and the tables being private with row-level security on. The
+  AI helper has its own tests (a fake model against a real server and real Yjs
+  clients: edits reach everyone, limits, access, a file changing mid-request,
+  provider errors) and so does the load-before-sync fix (a deliberately slow
+  store). A
   further 4 tests exercise the real `pg` driver and run when `TEST_DATABASE_URL`
   points at a Postgres server.
-- **Client (260 tests):** the API layer, polling hook, host panel, waiting
+- **Client (300 tests):** the API layer, polling hook, host panel, waiting
   screen, chat panel, and the lobby, room and app screens (with the network and
   heavy children faked); the multi-file data model, including concurrent cases
   simulated with several copies of a document (two people opening an empty room
@@ -263,12 +305,26 @@ and that `if __name__ == "__main__":` blocks silently never ran.
   token has expired would need a page reload.
 - **Recent rooms are stored per browser**, not per account.
 
+- **The AI helper depends on a free tier.** Limits are small and providers change
+  or retire models without much notice; the helper reports clearly when it is
+  rate limited or when its model is gone. Whatever is in the open file is sent
+  to the provider, so check its terms (some free tiers use content to improve
+  their products) before inviting strangers. Bit handles one file of up to 8,000
+  characters at a time, an edit is refused if people typed in the file while it
+  was thinking, and Undo only works while the file is unchanged.
+- **Social sign-in needs setup** in the Supabase dashboard and with each
+  provider (GitHub OAuth app, Google Cloud OAuth client).
+
 ## Ideas for next
 
-1. AI pair-programmer that joins a room as a participant and edits the shared doc
-2. Folders and tabs for projects, and sharing a run's output with the whole room
-3. More host tools: remove a participant, transfer ownership, a push channel
+1. A host switch to turn the AI helper off in a room
+2. Semantic search over a project and its chat (embeddings), and an
+   evaluation harness for the AI features run in CI
+3. In-browser models (voice captions with Whisper, local code suggestions)
+4. Folders and tabs for projects, and sharing a run's output with the whole room
+5. More host tools: remove a participant, transfer ownership, a push channel
    instead of polling
-4. Browser-level end-to-end tests
-5. Sandboxed compiled-language execution
-6. Redis pub/sub for running more than one server process
+6. Browser-level end-to-end tests
+7. Sandboxed compiled-language execution
+8. Redis pub/sub for running more than one server process
+
