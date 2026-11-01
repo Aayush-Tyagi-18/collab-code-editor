@@ -308,7 +308,7 @@ test('only one request per room at a time', async () => {
 });
 
 test('model trouble becomes a clear message, and the room is free again afterwards', async () => {
-  for (const [reason, status] of [['rate_limited', 429], ['unavailable', 502], ['failed', 502]]) {
+  for (const [reason, status] of [['rate_limited', 429], ['unavailable', 502], ['failed', 502], ['bad_key', 502], ['bad_model', 502]]) {
     await withApp({ llm: fakeLlm({ ok: false, reason }), aiOptions: FAST }, async ({ port }) => {
       const { room, owner } = await setup(port);
       try {

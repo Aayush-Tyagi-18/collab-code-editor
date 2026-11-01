@@ -14,8 +14,11 @@ const METERED_SECRET_KEY = process.env.METERED_SECRET_KEY || '';
 // provider works by changing AI_BASE_URL and AI_MODEL.
 const AI_API_KEY = process.env.AI_API_KEY || process.env.GROQ_API_KEY || '';
 const AI_BASE_URL = process.env.AI_BASE_URL || undefined;
-const AI_MODEL = process.env.AI_MODEL || 'llama-3.3-70b-versatile';
-const AI_FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL || 'llama-3.1-8b-instant';
+// Providers retire models (Groq shut down its two Llama defaults on 16 Aug 2026),
+// so check these against the provider's current model list if the helper stops working.
+const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-oss-120b';
+const AI_FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL || 'openai/gpt-oss-20b';
+const AI_REASONING_EFFORT = process.env.AI_REASONING_EFFORT || '';
 const AI_DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 700;
 
 async function main() {
@@ -34,7 +37,7 @@ async function main() {
     }
   }
 
-  const llm = createLlm({ apiKey: AI_API_KEY, baseUrl: AI_BASE_URL, model: AI_MODEL, fallbackModel: AI_FALLBACK_MODEL });
+  const llm = createLlm({ apiKey: AI_API_KEY, baseUrl: AI_BASE_URL, model: AI_MODEL, fallbackModel: AI_FALLBACK_MODEL, reasoningEffort: AI_REASONING_EFFORT });
 
   const { server, ldb } = createApp({
     dbDir: DB_DIR,
@@ -71,6 +74,17 @@ async function main() {
         : 'Dedicated TURN relay not configured — voice falls back to PeerJS\'s default relays (optional: set METERED_DOMAIN and METERED_SECRET_KEY).'
     );
   });
+
+  // A retired or misspelled model name is the most likely reason for the helper
+  // to fail, so say so at startup rather than on the first request.
+  if (llm) {
+    llm.listModels().then((ids) => {
+      if (!ids) return console.warn('AI helper: could not fetch the provider\'s model list to check the model names.');
+      for (const name of [AI_MODEL, AI_FALLBACK_MODEL]) {
+        if (name && !ids.includes(name)) console.warn(`AI helper: model "${name}" is not in the provider's current list. Set AI_MODEL / AI_FALLBACK_MODEL.`);
+      }
+    });
+  }
 
   // Render sends SIGTERM on every redeploy. Give in-flight saves a moment to
   // finish so the last few edits are not thrown away.

@@ -84,8 +84,10 @@ function createAiRoutes({
         const message = {
           rate_limited: 'The AI service is busy right now (free-tier limit). Try again in a minute.',
           unavailable: "Couldn't reach the AI service. Try again.",
+          bad_key: "The AI helper's key was rejected. Whoever runs this server needs to check it.",
+          bad_model: "The AI model isn't available any more. Whoever runs this server needs to update it.",
           failed: 'The AI service had a problem. Try again.'
-        }[result.reason];
+        }[result.reason] || 'The AI service had a problem. Try again.';
         return { status: result.reason === 'rate_limited' ? 429 : 502, body: { error: message } };
       }
 
