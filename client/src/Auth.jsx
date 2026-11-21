@@ -26,7 +26,8 @@ const ICONS = { github: GithubIcon, google: GoogleIcon };
 // the states it gives back (signed up but unverified, verified, error).
 // GitHub / Google sign-in skips the email step: the provider has already
 // verified the address.
-export default function Auth({ onAuthed, inviteRoom }) {
+// onBack (optional): returns to the landing page.
+export default function Auth({ onAuthed, inviteRoom, onBack }) {
   const [mode, setMode] = useState('signin'); // 'signin' | 'signup'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -187,6 +188,14 @@ export default function Auth({ onAuthed, inviteRoom }) {
             </>
           )}
         </div>
+
+        {onBack && (
+          <div className="lobby-rule">
+            <button className="lobby-link" onClick={onBack}>
+              Back to the intro
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

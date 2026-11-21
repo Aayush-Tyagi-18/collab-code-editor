@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, cleanup } from '@testing-library/react';
 
-// --- fakes: the real sign-in service and the three screens ----------------
+// --- fakes: the real sign-in service and the screens ----------------------
 const { authState, seen } = vi.hoisted(() => ({
   authState: { session: null, listener: null },
   seen: {}
@@ -19,6 +19,10 @@ vi.mock('./supabaseClient.js', () => ({
     }
   }
 }));
+vi.mock('./Landing.jsx', async () => {
+  const React = await import('react');
+  return { default: (p) => ((seen.landing = p), React.createElement('div', { 'data-testid': 'landing' })) };
+});
 vi.mock('./Auth.jsx', async () => {
   const React = await import('react');
   return { default: (p) => ((seen.auth = p), React.createElement('div', { 'data-testid': 'auth' })) };
@@ -57,9 +61,35 @@ async function open(path, session = null) {
 const enter = (room) => act(async () => seen.lobby.onEnter({ room, user }));
 const here = () => window.location.pathname + window.location.search + window.location.hash;
 
+describe('the landing page', () => {
+  it('a normal visit shows the landing page first, and Get started leads to sign-in with no invite', async () => {
+    await open('/');
+    expect(screen.getByTestId('landing')).toBeTruthy();
+    expect(screen.queryByTestId('auth')).toBeNull();
+    await act(async () => seen.landing.onGetStarted());
+    expect(screen.getByTestId('auth')).toBeTruthy();
+    expect(seen.auth.inviteRoom).toBeNull();
+    expect(localStorage.getItem(PENDING_KEY)).toBeNull();
+  });
+
+  it('"Back to the intro" on the sign-in screen returns to the landing page', async () => {
+    await open('/');
+    await act(async () => seen.landing.onGetStarted());
+    await act(async () => seen.auth.onBack());
+    expect(screen.getByTestId('landing')).toBeTruthy();
+  });
+
+  it('signed-in visitors never see it', async () => {
+    await open('/', SIGNED_IN);
+    expect(screen.queryByTestId('landing')).toBeNull();
+    expect(screen.getByTestId('lobby')).toBeTruthy();
+  });
+});
+
 describe('an invite link, signed out', () => {
-  it('shows the sign-in screen and tells it which room the person was invited to', async () => {
+  it('skips the landing page, shows the sign-in screen and tells it which room the person was invited to', async () => {
     await open('/r/abc234');
+    expect(screen.queryByTestId('landing')).toBeNull();
     expect(screen.getByTestId('auth')).toBeTruthy();
     expect(seen.auth.inviteRoom).toBe('abc234');
   });
@@ -67,12 +97,6 @@ describe('an invite link, signed out', () => {
   it('remembers the invite, so it survives signing up and confirming an email in another tab', async () => {
     await open('/r/abc234');
     expect(JSON.parse(localStorage.getItem(PENDING_KEY)).room).toBe('abc234');
-  });
-
-  it('a normal visit has no invite', async () => {
-    await open('/');
-    expect(seen.auth.inviteRoom).toBeNull();
-    expect(localStorage.getItem(PENDING_KEY)).toBeNull();
   });
 });
 
@@ -149,7 +173,7 @@ describe('being in a room', () => {
     await open('/', SIGNED_IN);
     await enter('xyz789');
     await act(async () => authState.listener('SIGNED_OUT', null));
-    expect(screen.getByTestId('auth')).toBeTruthy();
+    expect(screen.getByTestId('landing')).toBeTruthy();
     expect(screen.queryByTestId('room')).toBeNull();
     expect(window.location.pathname).toBe('/');
   });

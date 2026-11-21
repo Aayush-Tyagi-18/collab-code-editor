@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from './supabaseClient.js';
+import Landing from './Landing.jsx';
 import Auth from './Auth.jsx';
 import Lobby from './Lobby.jsx';
 import Room from './Room.jsx';
@@ -27,6 +28,9 @@ export default function App() {
   const [authSession, setAuthSession] = useState(undefined);
   const [roomSession, setRoomSession] = useState(null); // { room, user } | null
   const [invite, setInvite] = useState(initialInvite); // room code from an invite link, or null
+  // Signed-out visitors see the landing page first. Someone with an invite
+  // link goes straight to sign-in: they already know why they are here.
+  const [showAuth, setShowAuth] = useState(() => Boolean(invite));
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setAuthSession(data.session));
@@ -66,7 +70,8 @@ export default function App() {
   }
 
   if (!authSession) {
-    return <Auth onAuthed={setAuthSession} inviteRoom={invite} />;
+    if (!showAuth) return <Landing onGetStarted={() => setShowAuth(true)} />;
+    return <Auth onAuthed={setAuthSession} inviteRoom={invite} onBack={() => setShowAuth(false)} />;
   }
 
   if (!roomSession) {
