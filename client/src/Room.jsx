@@ -8,6 +8,7 @@ import ChatPanel from './ChatPanel.jsx';
 import AiPanel from './AiPanel.jsx';
 import FileTree from './FileTree.jsx';
 import InviteButton from './InviteButton.jsx';
+import Tour from './Tour.jsx';
 import { supabase } from './supabaseClient.js';
 import OwnerControls from './OwnerControls.jsx';
 import { useRoomState } from './useRoomState.js';
@@ -363,6 +364,7 @@ export default function Room({ room, user, authSession, onLeave }) {
         onRevert={revertAiEdit}
       />
       <ChatPanel ychat={ychat} user={user} chatDisabled={chatDisabled} isOwner={isOwner} />
+      <Tour />
     </div>
   );
 }

@@ -1029,3 +1029,36 @@ body.is-resizing { user-select: none; cursor: col-resize; }
   .demo-gutter { width: 28px; padding-right: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .demo-run--pulse::after { animation: none; } }
+
+/* ===========================================================
+   First-visit tour: a spotlight ring and a small tooltip
+   =========================================================== */
+.tour-ring {
+  position: fixed; z-index: 90; pointer-events: none; border-radius: 16px;
+  border: 2px solid var(--coral);
+  box-shadow: 0 0 0 9999px rgba(10, 7, 18, 0.5), 0 0 18px rgba(255, 107, 91, 0.55);
+  transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.tour-tip {
+  position: fixed; z-index: 91; width: 290px; padding: 16px 18px 14px;
+  background: var(--bg-surface); border: 1px solid var(--border-hi); border-radius: var(--r-md);
+  box-shadow: var(--shadow-card); font-family: 'Poppins', sans-serif; animation: chat-rise 0.18s ease;
+}
+.tour-count { font-size: 11px; font-weight: 600; color: var(--coral); }
+.tour-tip h3 { margin: 4px 0 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 18px; color: var(--text); }
+.tour-tip p { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: var(--text-muted); }
+.tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.tour-nav { display: flex; gap: 8px; }
+.tour-skip { background: none; border: none; padding: 4px 2px; font-family: inherit; font-size: 12px; color: var(--text-faint); cursor: pointer; }
+.tour-skip:hover { color: var(--text); }
+.tour-back, .tour-next {
+  border-radius: var(--r-pill); padding: 7px 16px; font-family: inherit; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  transition: transform 0.1s ease, filter 0.15s ease, border-color 0.15s ease;
+}
+.tour-back { background: var(--bg-raised); color: var(--text); border: 1px solid var(--border-hi); }
+.tour-back:hover { border-color: var(--sky); }
+.tour-next { background: var(--coral); color: #2a0f0a; border: none; }
+.tour-next:hover { filter: brightness(1.07); }
+.tour-back:active, .tour-next:active { transform: scale(0.96); }
+.tour-tip button:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .tour-ring { transition: none; } .tour-tip { animation: none; } }
