@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import LiveDemo from './LiveDemo.jsx';
 
 // Put your own profile links here.
 export const GITHUB_URL = 'https://github.com/Aayush-Tyagi-18';
@@ -245,6 +246,14 @@ export default function Landing({ onGetStarted }) {
           </div>
         </div>
         <LiveMascot size={210} />
+      </section>
+
+      <section className="landing-demo" aria-label="Demo">
+        <h2>See it in action</h2>
+        <p className="landing-flow-note">
+          Two people, one file, no refresh. Start a room and send the link to try it yourself.
+        </p>
+        <LiveDemo />
       </section>
 
       <section className="landing-purpose" aria-label="What collab is for">
