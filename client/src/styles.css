@@ -1153,3 +1153,8 @@ body.is-resizing { user-select: none; cursor: col-resize; }
   .pet-spot .pet-sprite, .pet-tail, .pet-eyes, .pet-drop { animation: none !important; }
   .pet-bubble { animation: none; }
 }
+.pet-spot { left: 14px; right: auto; }
+.pet-spot--empty { left: auto; }
+/* keep the speech bubble inside the panel when the pet is in the corner */
+.pet-bubble { left: 0; transform: none; }
+.pet-spot--empty .pet-bubble { left: 50%; transform: translateX(-50%); }
