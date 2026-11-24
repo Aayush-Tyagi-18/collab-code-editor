@@ -1062,3 +1062,94 @@ body.is-resizing { user-select: none; cursor: col-resize; }
 .tour-back:active, .tour-next:active { transform: scale(0.96); }
 .tour-tip button:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .tour-ring { transition: none; } .tour-tip { animation: none; } }
+
+/* ===========================================================
+   Tiny pets in the output panel: the pet, its picker, and its moods
+   =========================================================== */
+.output-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.output-wrap .sandbox-output { flex: 1; min-height: 0; }
+/* leave room under the last line of output so the pet never covers it */
+.output-wrap.has-pet .sandbox-output { padding-bottom: 78px; }
+
+/* nothing to show yet: the pet sits in the middle, with the plain text underneath */
+.output-wrap--empty { align-items: center; justify-content: center; gap: 4px; }
+.output-wrap--empty .sandbox-output { flex: 0 0 auto; overflow: visible; padding: 0 18px; text-align: center; }
+
+.pet-spot { position: absolute; right: 14px; bottom: 12px; z-index: 2; display: flex; flex-direction: column; align-items: center; }
+.pet-spot--empty { position: relative; right: auto; bottom: auto; margin-bottom: 2px; }
+.pet-btn { display: block; line-height: 0; padding: 0; background: none; border: none; border-radius: 12px; cursor: pointer; }
+.pet-btn:focus-visible { outline: 2px solid var(--sun); outline-offset: 3px; }
+.pet-caption { margin-top: 6px; font-family: 'Poppins', sans-serif; font-size: 12px; color: var(--text-faint); text-align: center; }
+.pet-bubble {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 4px; white-space: nowrap;
+  background: var(--bg-raised); border: 1px solid var(--border-hi); border-radius: 10px; padding: 3px 10px;
+  font-family: 'Poppins', sans-serif; font-size: 11px; font-weight: 600; color: var(--text); animation: fade-in 0.15s ease;
+}
+
+.pet-sprite { display: block; overflow: visible; }
+
+/* the pet in the panel (not the little previews in the picker) moves */
+.pet-spot .pet-sprite { animation: pet-bob 1.8s steps(2, end) infinite; }
+@keyframes pet-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+
+.pet-mood--happy .pet-sprite--shiro, .pet-mood--happy .pet-sprite--mew { animation: pet-hop 0.45s ease-out 3; }
+@keyframes pet-hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-12px); } }
+
+/* the toad leaps: squash, jump, land */
+.pet-mood--happy .pet-sprite--toad { animation: pet-leap 0.8s cubic-bezier(0.3, 0.7, 0.4, 1) 2; }
+@keyframes pet-leap {
+  0% { transform: translateY(0) scale(1.08, 0.9); }
+  14% { transform: translateY(0) scale(1.1, 0.88); }
+  50% { transform: translateY(-28px) scale(0.92, 1.1); }
+  88% { transform: translateY(0) scale(1.1, 0.9); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.pet-mood--worried .pet-sprite { animation: pet-shake 0.5s steps(4) 3; }
+@keyframes pet-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+
+.pet-tail { transform-box: fill-box; transform-origin: left bottom; animation: pet-wag 1.4s ease-in-out infinite; }
+@keyframes pet-wag { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(8deg); } }
+.pet-mood--happy .pet-tail { animation-duration: 0.25s; }
+.pet-mood--worried .pet-tail { animation: none; transform: rotate(16deg); }
+
+.pet-eyes { transform-box: fill-box; transform-origin: center; animation: pet-blink 4.5s infinite; }
+@keyframes pet-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.15); } }
+.pet-mood--happy .pet-eyes, .pet-mood--worried .pet-eyes { animation: none; }
+
+.pet-drop { animation: pet-drip 1s steps(4) infinite; }
+@keyframes pet-drip { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(4px); opacity: 0; } }
+
+/* the picker button in the toolbar and its list. The .sandbox-toolbar prefix is needed
+   because the toolbar styles every plain button (green pill) unless told otherwise. */
+.pet-picker { position: relative; flex-shrink: 0; }
+.sandbox-toolbar .pet-picker-btn {
+  width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-raised); color: var(--text-muted); border: 1px solid var(--border); border-radius: 50%;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.sandbox-toolbar .pet-picker-btn:hover:not(:disabled), .sandbox-toolbar .pet-picker-btn[aria-expanded='true'] {
+  filter: none; border-color: var(--sun); color: var(--text);
+}
+.sandbox-toolbar .pet-picker-btn:focus-visible, .sandbox-toolbar .pet-menu-item:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+.pet-menu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 40; width: 250px; padding: 8px;
+  background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: var(--shadow-card); animation: drop-in 0.16s ease;
+}
+.sandbox-toolbar .pet-menu-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; text-align: left;
+  background: none; color: var(--text); border: 1px solid transparent; border-radius: var(--r-sm);
+  font-family: 'Poppins', sans-serif; font-weight: 400; font-size: 13px;
+}
+.sandbox-toolbar .pet-menu-item:hover:not(:disabled) { background: var(--bg-raised); filter: none; }
+.sandbox-toolbar .pet-menu-item[aria-checked='true'] { border-color: var(--coral); background: var(--bg-raised); }
+.pet-menu-art { width: 34px; height: 34px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.pet-menu-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pet-menu-text strong { font-weight: 600; font-size: 13px; }
+.pet-menu-text small { font-size: 11.5px; color: var(--text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-spot .pet-sprite, .pet-tail, .pet-eyes, .pet-drop { animation: none !important; }
+  .pet-bubble { animation: none; }
+}

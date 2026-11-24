@@ -146,3 +146,73 @@ describe('Sandbox', () => {
     expect(screen.getByText(/took longer than 10s/)).toBeTruthy();
   });
 });
+
+describe('pets', () => {
+  beforeEach(() => localStorage.clear());
+  const spot = () => document.querySelector('.pet-spot');
+  const choose = (name) => {
+    fireEvent.click(screen.getByLabelText('Choose a pet'));
+    fireEvent.click(screen.getByRole('radio', { name }));
+  };
+  const finishRun = async (fakeWindow, i, msg) => {
+    fireEvent.click(runButton());
+    await reply(fakeWindow, { type: 'done', id: posted[i].id, ...msg });
+  };
+
+  it('shows Shiro by default, in the middle of the empty panel with a caption', () => {
+    mount({ language: 'python', getRun: () => pyRun });
+    expect(spot().getAttribute('data-pet')).toBe('shiro');
+    expect(document.querySelector('.output-wrap--empty')).toBeTruthy();
+    expect(screen.getByText('Shiro is ready when you are.')).toBeTruthy();
+    expect(screen.getByText('Run your code to see output here.')).toBeTruthy();
+  });
+
+  it('celebrates when a run succeeds and looks worried when it fails', async () => {
+    const { fakeWindow } = mount({ language: 'python', getRun: () => pyRun });
+    await finishRun(fakeWindow, 0, { ok: true, output: 'hi' });
+    expect(spot().getAttribute('data-mood')).toBe('happy');
+    await finishRun(fakeWindow, 1, { ok: false, output: '', error: 'boom' });
+    expect(spot().getAttribute('data-mood')).toBe('worried');
+  });
+
+  it('calms down again after a few seconds, and moves to the corner once there is output', async () => {
+    const { fakeWindow } = mount({ language: 'python', getRun: () => pyRun });
+    await finishRun(fakeWindow, 0, { ok: true, output: 'hi' });
+    expect(document.querySelector('.output-wrap--empty')).toBeNull();
+    expect(screen.queryByText('Shiro is ready when you are.')).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    expect(spot().getAttribute('data-mood')).toBe('idle');
+  });
+
+  it('can be swapped for Mew or Toad, and the choice is remembered', () => {
+    const first = mount({ language: 'python', getRun: () => pyRun });
+    choose(/Mew/);
+    expect(spot().getAttribute('data-pet')).toBe('mew');
+    expect(localStorage.getItem('collab-pet')).toBe('mew');
+    first.unmount();
+    mount({ language: 'python', getRun: () => pyRun });
+    expect(spot().getAttribute('data-pet')).toBe('mew'); // next visit
+    choose(/Toad/);
+    expect(spot().getAttribute('data-pet')).toBe('toad');
+  });
+
+  it('"No pet" takes the pet away and puts the plain panel back, and the paw brings it back', () => {
+    mount({ language: 'python', getRun: () => pyRun });
+    choose(/No pet/);
+    expect(spot()).toBeNull();
+    expect(document.querySelector('.output-wrap--empty')).toBeNull();
+    expect(screen.getByText('Run your code to see output here.')).toBeTruthy();
+    expect(localStorage.getItem('collab-pet')).toBe('none');
+    choose(/Shiro/);
+    expect(spot().getAttribute('data-pet')).toBe('shiro');
+  });
+
+  it('a toad celebrates a successful run too', async () => {
+    localStorage.setItem('collab-pet', 'toad');
+    const { fakeWindow } = mount({ language: 'python', getRun: () => pyRun });
+    await finishRun(fakeWindow, 0, { ok: true, output: 'hi' });
+    expect(spot().getAttribute('data-pet')).toBe('toad');
+    expect(spot().getAttribute('data-mood')).toBe('happy');
+    expect(screen.getByText('Ribbit!')).toBeTruthy();
+  });
+});

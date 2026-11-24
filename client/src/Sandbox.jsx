@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LANGUAGES, getLanguage } from './languages.js';
+import PetCompanion from './PetCompanion.jsx';
+import PetPicker from './PetPicker.jsx';
+import { loadPet, savePet } from './pets.js';
 
 // Max wall-clock time per run. Python's is generous because the first
 // run downloads the Pyodide runtime (~10 MB).
@@ -80,6 +83,12 @@ export default function Sandbox({ language, fileName = '', getRun }) {
   const [output, setOutput] = useState(IDLE_TEXT);
   const [showStdin, setShowStdin] = useState(false);
   const [stdinText, setStdinText] = useState('');
+  const [pet, setPet] = useState(loadPet); // shiro | mew | toad | none, remembered per browser
+
+  const choosePet = (id) => {
+    setPet(id);
+    savePet(id);
+  };
 
   const finish = useCallback((text, nextStatus = 'idle') => {
     if (runRef.current) {
@@ -174,6 +183,8 @@ export default function Sandbox({ language, fileName = '', getRun }) {
 
   const stdinCount = stdinText.split('\n').filter((l) => l.trim() !== '').length;
   const hasResult = status === 'ok' || status === 'error' || status === 'stopped';
+  // With nothing to show yet, the pet sits in the middle of the panel instead of the plain text.
+  const petEmpty = pet !== 'none' && status === 'idle' && output === IDLE_TEXT;
 
   return (
     <div className="sandbox-pane">
@@ -202,6 +213,7 @@ export default function Sandbox({ language, fileName = '', getRun }) {
             {stdinCount > 0 && <span className="stdin-count">{stdinCount}</span>}
           </button>
         )}
+        <PetPicker value={pet} onChange={choosePet} />
       </div>
 
       {showStdin && (
@@ -239,7 +251,10 @@ export default function Sandbox({ language, fileName = '', getRun }) {
         </span>
       </div>
 
-      <pre className={`sandbox-output ${status === 'idle' ? 'is-idle' : ''} ${status === 'error' ? 'is-error' : ''}`}>{output}</pre>
+      <div className={`output-wrap ${pet !== 'none' ? 'has-pet' : ''} ${petEmpty ? 'output-wrap--empty' : ''}`}>
+        {pet !== 'none' && <PetCompanion pet={pet} status={status} empty={petEmpty} />}
+        <pre className={`sandbox-output ${status === 'idle' ? 'is-idle' : ''} ${status === 'error' ? 'is-error' : ''}`}>{output}</pre>
+      </div>
       <iframe
         key={frameKey}
         ref={iframeRef}
