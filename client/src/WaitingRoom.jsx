@@ -23,7 +23,7 @@ export default function WaitingRoom({ room, name, baseUrl, token, onAllowed, onC
       const status = res.data.status;
       if (status === 'allowed') {
         stopped = true;
-        live.current.onAllowed();
+        live.current.onAllowed(res.data.kind); // so they land in the right kind of room
       } else if (status === 'denied') {
         stopped = true;
         setPhase('denied');

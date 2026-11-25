@@ -1,5 +1,6 @@
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
+import { EditorView, placeholder } from '@codemirror/view';
 
 // Single source of truth for supported languages. To add another one
 // later: add a CodeMirror language package + an entry here, then teach
@@ -16,6 +17,16 @@ export const LANGUAGES = {
     label: 'Python',
     cm: () => python(),
     template: 'print("Hello, world!")\n'
+  },
+  // Not a programming language: the shared notes in a study room. No syntax
+  // colouring, but lines wrap and an empty page says what it is for.
+  notes: {
+    label: 'Notes',
+    cm: () => [
+      EditorView.lineWrapping,
+      placeholder('Type your notes here. Everyone in the room can edit, and Bit can quiz you from them.')
+    ],
+    template: ''
   }
 };
 

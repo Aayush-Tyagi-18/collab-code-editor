@@ -60,6 +60,13 @@ describe('WaitingRoom', () => {
     expect(onAllowed).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the lobby what kind of room they were let into', async () => {
+    const { onAllowed } = setup();
+    fetchMock.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ status: 'allowed', kind: 'study' }) }));
+    await tick(2000);
+    expect(onAllowed).toHaveBeenCalledWith('study');
+  });
+
   it('lets them in only once, however long the page stays open afterwards', async () => {
     const { onAllowed } = setup();
     accessStatus.status = 'allowed';

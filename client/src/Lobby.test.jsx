@@ -44,17 +44,37 @@ describe('starting a room', () => {
   it('asks the server to create it (so you become the owner) and then enters it', async () => {
     routes['POST /rooms'] = reply(201, { room: 'abc234' });
     const { onEnter } = setup();
-    fireEvent.click(screen.getByText('Start a room'));
+    fireEvent.click(screen.getByText('Start a coding room'));
     await waitFor(() => expect(onEnter).toHaveBeenCalled());
     expect(onEnter.mock.calls[0][0].room).toBe('abc234');
+    expect(onEnter.mock.calls[0][0].kind).toBe('code');
     const [, opts] = fetchMock.mock.calls[0];
     expect(opts.headers.Authorization).toBe('Bearer tok-1');
+    expect(JSON.parse(opts.body)).toEqual({ kind: 'code' });
+  });
+
+  it('offers a study room next to the coding room, and creates it as a study room', async () => {
+    routes['POST /rooms'] = reply(201, { room: 'stu234' });
+    const { onEnter } = setup();
+    fireEvent.click(screen.getByText('Start a study room'));
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+    expect(onEnter.mock.calls[0][0].room).toBe('stu234');
+    expect(onEnter.mock.calls[0][0].kind).toBe('study');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ kind: 'study' });
+  });
+
+  it('a refused study room shows the reason and does not enter', async () => {
+    routes['POST /rooms'] = reply(429, { error: 'You are creating rooms too quickly. Try again later.' });
+    const { onEnter } = setup();
+    fireEvent.click(screen.getByText('Start a study room'));
+    expect(await screen.findByText(/too quickly/)).toBeTruthy();
+    expect(onEnter).not.toHaveBeenCalled();
   });
 
   it('shows the server\'s message when it refuses (for example, too many rooms)', async () => {
     routes['POST /rooms'] = reply(429, { error: 'You are creating rooms too quickly. Try again later.' });
     const { onEnter } = setup();
-    fireEvent.click(screen.getByText('Start a room'));
+    fireEvent.click(screen.getByText('Start a coding room'));
     expect(await screen.findByText(/too quickly/)).toBeTruthy();
     expect(onEnter).not.toHaveBeenCalled();
   });
@@ -62,7 +82,7 @@ describe('starting a room', () => {
   it('says so if the server cannot be reached', async () => {
     routes['POST /rooms'] = new TypeError('Failed to fetch');
     const { onEnter } = setup();
-    fireEvent.click(screen.getByText('Start a room'));
+    fireEvent.click(screen.getByText('Start a coding room'));
     expect(await screen.findByText(/reach the server/i)).toBeTruthy();
     expect(onEnter).not.toHaveBeenCalled();
   });
@@ -89,6 +109,34 @@ describe('joining with a code', () => {
     expect(joinBodies()[0].name).toBe('Someone');
   });
 
+  it('joining a study room by code lands in a study room', async () => {
+    routes['POST /rooms/stu234/join'] = reply(200, { status: 'allowed', kind: 'study' });
+    const { onEnter } = setup();
+    typeCode('stu234');
+    clickJoin();
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+    expect(onEnter.mock.calls[0][0].kind).toBe('study');
+  });
+
+  it('a room whose answer has no kind (an older server) is a coding room', async () => {
+    routes['POST /rooms/abc234/join'] = reply(200, { status: 'allowed' });
+    const { onEnter } = setup();
+    typeCode('abc234');
+    clickJoin();
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+    expect(onEnter.mock.calls[0][0].kind).toBe('code');
+  });
+
+  it('a locked study room: after the host admits, they land in a study room', async () => {
+    routes['POST /rooms/stu234/join'] = reply(200, { status: 'pending' });
+    routes['GET /rooms/stu234/access'] = reply(200, { status: 'allowed', kind: 'study' });
+    const { onEnter } = setup();
+    typeCode('stu234');
+    clickJoin();
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+    expect(onEnter.mock.calls[0][0].kind).toBe('study');
+  });
+
   it('shows a waiting screen at a locked room, then enters once the host admits', async () => {
     routes['POST /rooms/abc234/join'] = reply(200, { status: 'pending' });
     routes['GET /rooms/abc234/access'] = reply(200, { status: 'allowed' });
@@ -108,7 +156,7 @@ describe('joining with a code', () => {
     expect(await screen.findByText('Waiting for the host')).toBeTruthy();
     expect(onEnter).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Cancel'));
-    expect(await screen.findByText('Start a room')).toBeTruthy();
+    expect(await screen.findByText('Start a coding room')).toBeTruthy();
     expect(onEnter).not.toHaveBeenCalled();
   });
 

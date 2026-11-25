@@ -7,11 +7,29 @@ const CHIPS = {
   edit: ['Add comments', 'Fix any bugs', 'Make this easier to read']
 };
 
+// Study rooms: Bit works from the shared notes and only ever answers here.
+const STUDY_MODES = [
+  { id: 'ask', label: 'Ask', scope: 'Answers privately, using the shared notes.', placeholder: 'Ask about your notes…', send: 'Ask' },
+  { id: 'quiz', label: 'Quiz me', scope: 'Writes questions from the shared notes, with answers underneath.', placeholder: 'Anything specific? (optional)', send: 'Quiz' },
+  { id: 'socratic', label: 'Guide me', scope: 'Won’t hand over the answer: it asks guiding questions.', placeholder: 'What are you stuck on?', send: 'Guide' },
+  { id: 'summary', label: 'Summarise', scope: 'Boils the shared notes down to the key ideas.', placeholder: 'Anything to focus on? (optional)', send: 'Go' }
+];
+const STUDY_CHIPS = {
+  ask: ['Explain the key idea simply', 'What did I miss?'],
+  quiz: ['Quiz me (5 questions)', 'Make it harder'],
+  socratic: ['Help me understand this', 'Test my reasoning'],
+  summary: ['Summarise my notes', 'What should I revise?']
+};
+// These two can be sent with nothing typed; the server fills in a default.
+const OPTIONAL_PROMPT = new Set(['quiz', 'summary']);
+
 // "Bit", the AI helper. Ask mode answers in this panel (only you see it). Edit
 // mode lets Bit change the open file: it appears in the room with its own
 // cursor and types the change in where everyone can watch. The server does all
 // the work and holds the key; this only shows the conversation.
-export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = '', onRevert }) {
+// kind: 'code' (default) or 'study'.
+export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = '', onRevert, kind = 'code' }) {
+  const study = kind === 'study';
   const [status, setStatus] = useState(null); // { enabled, name } once known
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState('ask');
@@ -40,6 +58,8 @@ export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = ''
 
   if (!status || !status.enabled) return null;
   const name = status.name || 'Bit';
+  const noFile = !study && !fileId; // study rooms work from the notes, not a file
+  const studyMode = STUDY_MODES.find((m) => m.id === mode) || STUDY_MODES[0];
 
   const add = (entry) => setEntries((list) => [...list, { id: nextId.current++, ...entry }]);
   const patch = (id, changes) =>
@@ -47,16 +67,21 @@ export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = ''
 
   const send = async (text = prompt) => {
     const question = text.trim();
-    if (!question || busy || !fileId) return;
+    if ((!question && !(study && OPTIONAL_PROMPT.has(mode))) || busy || noFile) return;
     setPrompt('');
     setBusy(true);
-    add({ who: 'you', kind: 'text', text: question, mode });
-    const res = await askAi({ baseUrl, token: getToken() }, room, { mode, prompt: question, fileId });
+    add({ who: 'you', kind: 'text', text: question || studyMode.label, mode });
+    const res = await askAi({ baseUrl, token: getToken() }, room, { mode, prompt: question, fileId: study ? null : fileId });
     setBusy(false);
     if (!res.ok) {
       add({ who: 'bit', kind: 'error', text: describeFailure(res, "Bit couldn't do that. Please try again.") });
-    } else if (mode === 'ask') {
-      add({ who: 'bit', kind: 'text', text: res.data.reply });
+    } else if (study || mode === 'ask') {
+      add({
+        who: 'bit',
+        kind: 'text',
+        text: res.data.reply,
+        note: res.data.truncated ? 'Bit read the first 8,000 characters of the notes.' : ''
+      });
     } else if (res.data.changed) {
       add({
         who: 'bit',
@@ -77,8 +102,6 @@ export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = ''
     patch(entry.id, ok ? { reverted: true, note: '' } : { note: "Can't undo: the file has changed since." });
   };
 
-  const noFile = !fileId;
-
   return (
     <div className={`ai-panel ${open ? 'ai-panel--open' : ''}`}>
       <button className="ai-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -88,25 +111,42 @@ export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = ''
       {open && (
         <div className="ai-drawer" role="dialog" aria-label={`Ask ${name}`}>
           <div className="ai-modes" role="group" aria-label="What should Bit do?">
-            <button
-              className={`ai-mode ${mode === 'ask' ? 'ai-mode--on' : ''}`}
-              aria-pressed={mode === 'ask'}
-              onClick={() => setMode('ask')}
-            >
-              Ask
-            </button>
-            <button
-              className={`ai-mode ${mode === 'edit' ? 'ai-mode--on' : ''}`}
-              aria-pressed={mode === 'edit'}
-              onClick={() => setMode('edit')}
-            >
-              Edit the file
-            </button>
+            {study ? (
+              STUDY_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  className={`ai-mode ${mode === m.id ? 'ai-mode--on' : ''}`}
+                  aria-pressed={mode === m.id}
+                  onClick={() => setMode(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))
+            ) : (
+              <>
+                <button
+                  className={`ai-mode ${mode === 'ask' ? 'ai-mode--on' : ''}`}
+                  aria-pressed={mode === 'ask'}
+                  onClick={() => setMode('ask')}
+                >
+                  Ask
+                </button>
+                <button
+                  className={`ai-mode ${mode === 'edit' ? 'ai-mode--on' : ''}`}
+                  aria-pressed={mode === 'edit'}
+                  onClick={() => setMode('edit')}
+                >
+                  Edit the file
+                </button>
+              </>
+            )}
           </div>
           <p className="ai-scope">
-            {mode === 'ask'
-              ? `Answers privately about ${fileName || 'the open file'}.`
-              : `${name} will change ${fileName || 'the open file'} for everyone, live.`}
+            {study
+              ? studyMode.scope
+              : mode === 'ask'
+                ? `Answers privately about ${fileName || 'the open file'}.`
+                : `${name} will change ${fileName || 'the open file'} for everyone, live.`}
           </p>
 
           <div className="ai-messages" ref={listRef}>
@@ -114,7 +154,7 @@ export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = ''
               <div className="ai-empty">
                 {noFile ? 'Open a file first.' : `Hi, I'm ${name}. Pick a suggestion or type your own.`}
                 <div className="ai-chips">
-                  {CHIPS[mode].map((c) => (
+                  {(study ? STUDY_CHIPS : CHIPS)[mode].map((c) => (
                     <button key={c} className="ai-chip" onClick={() => send(c)} disabled={busy || noFile}>
                       {c}
                     </button>
@@ -158,7 +198,7 @@ export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = ''
               maxLength={600}
               value={prompt}
               disabled={noFile}
-              placeholder={mode === 'ask' ? 'Ask about this file…' : 'Describe the change…'}
+              placeholder={study ? studyMode.placeholder : mode === 'ask' ? 'Ask about this file…' : 'Describe the change…'}
               aria-label="Message for Bit"
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -168,8 +208,11 @@ export default function AiPanel({ baseUrl, getToken, room, fileId, fileName = ''
                 }
               }}
             />
-            <button onClick={() => send()} disabled={busy || noFile || !prompt.trim()}>
-              {mode === 'ask' ? 'Ask' : 'Edit'}
+            <button
+              onClick={() => send()}
+              disabled={busy || noFile || (!prompt.trim() && !(study && OPTIONAL_PROMPT.has(mode)))}
+            >
+              {study ? studyMode.send : mode === 'ask' ? 'Ask' : 'Edit'}
             </button>
           </div>
         </div>

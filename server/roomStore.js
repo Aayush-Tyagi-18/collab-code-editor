@@ -38,7 +38,9 @@ function createRoomStore({ ldb, now = Date.now }) {
             ownerId: s.ownerId,
             locked: Boolean(s.locked),
             chatDisabled: Boolean(s.chatDisabled),
-            members: Array.isArray(s.members) ? s.members : []
+            members: Array.isArray(s.members) ? s.members : [],
+            // Rooms made before study rooms existed have no kind: they are coding rooms.
+            kind: s.kind === 'study' ? 'study' : 'code'
           };
         })
       );
@@ -68,9 +70,15 @@ function createRoomStore({ ldb, now = Date.now }) {
     // so callers holding the reference always see up-to-date flags.
     getSettings: load,
 
-    async createRoom(room, ownerId) {
+    async createRoom(room, ownerId, kind = 'code') {
       if (await load(room)) throw new Error('Room already exists');
-      const settings = { ownerId, locked: false, chatDisabled: false, members: [] };
+      const settings = {
+        ownerId,
+        locked: false,
+        chatDisabled: false,
+        members: [],
+        kind: kind === 'study' ? 'study' : 'code'
+      };
       loading.set(room, Promise.resolve(settings));
       await persist(room, settings);
       return settings;

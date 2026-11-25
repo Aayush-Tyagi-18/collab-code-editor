@@ -37,7 +37,26 @@ test('decideAccess: a locked room turns away non-members but not members', () =>
 test('createRoom records the owner with everything open by default', async () => {
   const store = createRoomStore({ ldb: fakeLdb() });
   const s = await store.createRoom('r1', 'owner');
-  assert.deepStrictEqual(s, { ownerId: 'owner', locked: false, chatDisabled: false, members: [] });
+  assert.deepStrictEqual(s, { ownerId: 'owner', locked: false, chatDisabled: false, members: [], kind: 'code' });
+});
+
+test('a room can be created as a study room, and the kind survives a restart', async () => {
+  const ldb = fakeLdb();
+  const first = createRoomStore({ ldb });
+  assert.strictEqual((await first.createRoom('s1', 'owner', 'study')).kind, 'study');
+  assert.strictEqual((await createRoomStore({ ldb }).getSettings('s1')).kind, 'study');
+});
+
+test('anything other than "study" is a coding room', async () => {
+  const store = createRoomStore({ ldb: fakeLdb() });
+  assert.strictEqual((await store.createRoom('a', 'o', 'weird')).kind, 'code');
+  assert.strictEqual((await store.createRoom('b', 'o', undefined)).kind, 'code');
+});
+
+test('a room saved before study rooms existed (no kind on record) loads as a coding room', async () => {
+  const ldb = fakeLdb();
+  await ldb.setMeta('old', 'settings', JSON.stringify({ ownerId: 'o', locked: false, chatDisabled: false, members: [] }));
+  assert.strictEqual((await createRoomStore({ ldb }).getSettings('old')).kind, 'code');
 });
 
 test('createRoom refuses a code that is already taken', async () => {
@@ -58,7 +77,8 @@ test('settings survive a restart (a new store over the same database)', async ()
     ownerId: 'owner',
     locked: true,
     chatDisabled: true,
-    members: ['alice']
+    members: ['alice'],
+    kind: 'code'
   });
 });
 

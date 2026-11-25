@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import LiveDemo from './LiveDemo.jsx';
+import { MascotGear } from './Mascot.jsx';
+import Transform from './Transform.jsx';
 
 // Put your own profile links here.
 export const GITHUB_URL = 'https://github.com/Aayush-Tyagi-18';
@@ -27,10 +29,20 @@ const LinkedinIcon = () => (
 // It winks or laughs now and then by itself, and laughs when clicked.
 // ---------------------------------------------------------------------------
 const MOOD_MS = { wink: 900, laugh: 1600 };
+export const TAP_WINDOW_MS = 1200; // three taps inside this long start the transformation
 
-export function LiveMascot({ size = 200 }) {
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// onTripleTap(rect): called with the mascot's position on the page after the
+// third quick tap.
+export function LiveMascot({ size = 200, onTripleTap }) {
   const [mood, setMood] = useState('smile'); // smile | wink | laugh
   const resetTimer = useRef(null);
+  const taps = useRef([]);
+  const button = useRef(null);
 
   useEffect(() => {
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,6 +65,13 @@ export function LiveMascot({ size = 200 }) {
   useEffect(() => () => clearTimeout(resetTimer.current), []);
 
   const laughNow = () => {
+    const t = Date.now();
+    taps.current = [...taps.current.filter((x) => t - x < TAP_WINDOW_MS), t];
+    if (onTripleTap && taps.current.length >= 3) {
+      taps.current = [];
+      onTripleTap(button.current ? button.current.getBoundingClientRect() : null);
+      return;
+    }
     setMood('laugh');
     clearTimeout(resetTimer.current);
     resetTimer.current = setTimeout(() => setMood('smile'), MOOD_MS.laugh);
@@ -61,6 +80,7 @@ export function LiveMascot({ size = 200 }) {
   return (
     <button
       type="button"
+      ref={button}
       className={`live-mascot live-mascot--${mood}`}
       data-mood={mood}
       onClick={laughNow}
@@ -87,6 +107,7 @@ export function LiveMascot({ size = 200 }) {
             <path d={mood === 'wink' ? 'M25 38c2 4.5 12 4.5 14 0' : 'M26 38c2 3 10 3 12 0'} className="face-line" />
           </>
         )}
+        <MascotGear />
       </svg>
     </button>
   );
@@ -213,9 +234,24 @@ export function Flowchart() {
 // ---------------------------------------------------------------------------
 // The page
 // ---------------------------------------------------------------------------
-export default function Landing({ onGetStarted }) {
+// mode: 'code' | 'study'. Three taps on the mascot switch between them with
+// a flash; the app owns the mode (it also sets the page's theme), this page
+// only asks for the change through onModeChange.
+export default function Landing({ onGetStarted, mode = 'code', onModeChange = () => {} }) {
+  const [fx, setFx] = useState(null); // { to, rect } while the transformation plays
+  const study = mode === 'study';
+
+  const transform = (rect) => {
+    const to = study ? 'code' : 'study';
+    if (prefersReducedMotion()) onModeChange(to); // no animation, just the change
+    else setFx({ to, rect });
+  };
+
   return (
-    <div className="landing">
+    <div className={`landing ${fx ? 'landing--xform' : ''}`} data-mode={mode}>
+      {fx && (
+        <Transform to={fx.to} from={fx.rect} onSwitch={() => onModeChange(fx.to)} onDone={() => setFx(null)} />
+      )}
       <header className="landing-nav">
         <div className="landing-brand">collab</div>
         <nav className="landing-links" aria-label="Links">
@@ -233,42 +269,79 @@ export default function Landing({ onGetStarted }) {
 
       <section className="landing-hero">
         <div className="landing-hero-text">
-          <h1>Write code together, live.</h1>
-          <p>
-            collab is a shared editor for study groups and small teams. Everyone types in the same files at once, runs
-            the code in the browser, and can ask Bit, the built-in AI helper, for a hand.
-          </p>
+          {study ? (
+            <>
+              <h1>Study together, live.</h1>
+              <p>
+                The same room, tuned for studying: shared notes everyone can edit, a focus timer, voice, and Bit as a
+                tutor that quizzes you from your own notes.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1>Write code together, live.</h1>
+              <p>
+                collab is a shared editor for study groups and small teams. Everyone types in the same files at once,
+                runs the code in the browser, and can ask Bit, the built-in AI helper, for a hand.
+              </p>
+            </>
+          )}
           <div className="landing-cta">
             <button type="button" className="lobby-primary landing-start" onClick={onGetStarted}>
               Get started
             </button>
-            <span className="landing-hint">Free to use. Sign in with GitHub, Google or email.</span>
+            <span className="landing-hint">
+              {study
+                ? 'Pick coding or study when you start a room. Tap the mascot three times to go back.'
+                : 'Free to use. Sign in with GitHub, Google or email.'}
+            </span>
           </div>
         </div>
-        <LiveMascot size={210} />
+        <LiveMascot size={210} onTripleTap={transform} />
       </section>
 
-      <section className="landing-demo" aria-label="Demo">
-        <h2>See it in action</h2>
-        <p className="landing-flow-note">
-          Two people, one file, no refresh. Start a room and send the link to try it yourself.
-        </p>
-        <LiveDemo />
-      </section>
+      {!study && (
+        <section className="landing-demo" aria-label="Demo">
+          <h2>See it in action</h2>
+          <p className="landing-flow-note">
+            Two people, one file, no refresh. Start a room and send the link to try it yourself.
+          </p>
+          <LiveDemo />
+        </section>
+      )}
 
       <section className="landing-purpose" aria-label="What collab is for">
-        <div>
-          <h2>Edit together</h2>
-          <p>Live cursors, several files and chat. Changes merge instantly, even when two people type at the same moment.</p>
-        </div>
-        <div>
-          <h2>Run it in the browser</h2>
-          <p>JavaScript and Python run on your own machine in a sandbox. There is nothing to install.</p>
-        </div>
-        <div>
-          <h2>Stay in control</h2>
-          <p>Hosts can lock a room, approve who joins and switch chat off. The server enforces it, not the page.</p>
-        </div>
+        {study ? (
+          <>
+            <div>
+              <h2>Notes, together</h2>
+              <p>One page of notes with live cursors. Everyone adds to it while you talk it through on voice.</p>
+            </div>
+            <div>
+              <h2>Focus as a group</h2>
+              <p>A shared timer for focus and breaks, and a goals list so the whole room knows what today is for.</p>
+            </div>
+            <div>
+              <h2>Learn with Bit</h2>
+              <p>Bit reads your notes and quizzes you, summarises them, or guides you to the answer without giving it away.</p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <h2>Edit together</h2>
+              <p>Live cursors, several files and chat. Changes merge instantly, even when two people type at the same moment.</p>
+            </div>
+            <div>
+              <h2>Run it in the browser</h2>
+              <p>JavaScript and Python run on your own machine in a sandbox. There is nothing to install.</p>
+            </div>
+            <div>
+              <h2>Stay in control</h2>
+              <p>Hosts can lock a room, approve who joins and switch chat off. The server enforces it, not the page.</p>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="landing-flow" aria-label="Architecture">

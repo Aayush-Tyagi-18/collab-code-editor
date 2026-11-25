@@ -41,6 +41,12 @@ accounts.
 - **Room niceties**: a collapsible file list (Ctrl+B), a draggable divider that
   resizes the output panel, a round play/stop button, and an output bar showing
   how long a run took with Copy and Clear
+- **Study rooms**: a second kind of room on the same platform. Shared notes
+  everyone edits live (with cursors), a shared focus/break timer, a goals
+  checklist, voice and chat, and Bit as a tutor that quizzes you from the notes,
+  summarises them, answers questions or guides you with questions instead of
+  answers. Start one from the lobby, or tap the landing-page mascot three times
+  to watch it fly to the middle, flash and evolve into its study form
 - **Host controls**: whoever creates a room owns it and can **lock** it (newcomers
   must ask to join; the host sees who is waiting and admits or denies them) and
   **turn chat off** (only the host can post). Both are enforced by the server
@@ -152,6 +158,29 @@ accounts.
   no tools, only one file is ever in play, and the only side effect is replacing
   that file. Limits (per person, per room, per day) and one request at a time per
   room protect a free tier.
+- **Room kinds.** A room is `code` or `study`, chosen when it is created and
+  stored with the room's other server-side settings (owner, lock, members). The
+  server tells the client the kind when it lets someone in, so a guest lands in
+  the right kind of room; rooms from before study rooms existed are coding
+  rooms. Both kinds share one connection hook (`useRoomSession`), one top bar,
+  and the same chat, voice, invite and host-control code; only the middle of the
+  screen differs. A study room keeps its state in the same shared document as
+  everything else: `notes` (text), `timer` (a map) and `goals` (a list of maps),
+  so it syncs, persists and survives restarts with no new server code. Things
+  read back from the document are validated, since a modified browser can write
+  anything into it.
+- **Bit as a study tutor.** In a study room the server reads the room's shared
+  notes (never text sent by the browser), cuts them to the first 8,000
+  characters, and asks the model in one of four modes (ask, quiz, guide,
+  summarise). Every mode answers in plain text in the panel and none changes the
+  notes. Each request is independent, so "guide me" is one hint and one question
+  per ask, not a remembered conversation.
+- **The theme and the mascot.** The study look is a set of CSS variables switched
+  on by `data-theme="study"` on the page, so the whole interface changes colour
+  at once. The mascot is always drawn with a graduation cap and glasses that the
+  study theme reveals; the landing-page transformation is a short overlay that
+  flies a copy of the mascot to the middle, flashes, flips the theme at the peak
+  of the flash and fades. With reduced motion the theme just switches.
 - **Invite links.** A room's link is `/r/<code>`. Opening it signs you in first
   if needed — the invite is remembered through sign-up and email confirmation
   — and then shows a one-click join card. It goes through the same server door
@@ -203,7 +232,7 @@ cd server && npm test   # Node's built-in test runner
 cd client && npm test   # Vitest
 ```
 
-- **Server (153 tests):** token verification and its cache, the room store
+- **Server (174 tests):** token verification and its cache, the room store
   (ownership, members, knocks and their expiry), integration tests that boot
   real server instances on ephemeral ports — WebSocket auth gating, room
   persistence, the lock / knock / admit / deny flow, owner-only enforcement,
@@ -219,7 +248,7 @@ cd client && npm test   # Vitest
   store). A
   further 4 tests exercise the real `pg` driver and run when `TEST_DATABASE_URL`
   points at a Postgres server.
-- **Client (300 tests):** the API layer, polling hook, host panel, waiting
+- **Client (410 tests):** the API layer, polling hook, host panel, waiting
   screen, chat panel, and the lobby, room and app screens (with the network and
   heavy children faked); the multi-file data model, including concurrent cases
   simulated with several copies of a document (two people opening an empty room
@@ -303,6 +332,11 @@ and that `if __name__ == "__main__":` blocks silently never ran.
   in a networked database.
 - **The auth token is read when the socket opens.** A reconnect long after the
   token has expired would need a page reload.
+- **Study rooms are a first version.** Shared notes, a timer and goals, with Bit
+  as a tutor; no whiteboard or flashcards yet. The timer uses each person's own
+  clock, so computers whose clocks differ show times a few seconds apart. Bit
+  reads only the first 8,000 characters of the notes. Anyone in the room can
+  start or stop the timer and tick goals; only chat and the lock are host-only.
 - **Recent rooms are stored per browser**, not per account.
 
 - **The AI helper depends on a free tier.** Limits are small and providers change

@@ -15,6 +15,7 @@ const ROOM_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // Chat lives in its own document ("<room>~chat") so the server can make it
 // read-only as a whole without having to understand what a Yjs update contains.
 const CHAT_SUFFIX = '~chat';
+const ROOM_KINDS = ['code', 'study'];
 const CODE_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'; // no ambiguous chars (0/1/l/o)
 
 function sendJson(res, status, body) {
@@ -199,7 +200,8 @@ function createApp({
       legacy: false,
       isOwner,
       locked: settings.locked,
-      chatDisabled: settings.chatDisabled
+      chatDisabled: settings.chatDisabled,
+      kind: settings.kind
     };
   }
 
@@ -211,13 +213,25 @@ function createApp({
 
     if (url.pathname === '/rooms') {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed.' });
+      let createBody;
+      try {
+        createBody = await readJson(req);
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid request body.' });
+      }
+      if (!createBody || typeof createBody !== 'object') {
+        return sendJson(res, 400, { error: 'Invalid request body.' });
+      }
+      // No body (older clients) means a coding room.
+      const kind = createBody.kind === undefined ? 'code' : createBody.kind;
+      if (!ROOM_KINDS.includes(kind)) return sendJson(res, 400, { error: 'kind must be "code" or "study".' });
       if (!mayCreateRoom(user.id)) {
         return sendJson(res, 429, { error: 'You are creating rooms too quickly. Try again later.' });
       }
       for (let attempt = 0; attempt < 5; attempt++) {
         const room = generateRoomCode();
         if (await rooms.getSettings(room)) continue;
-        await rooms.createRoom(room, user.id);
+        await rooms.createRoom(room, user.id, kind);
         return sendJson(res, 201, { room });
       }
       return sendJson(res, 500, { error: 'Could not allocate a room code.' });
@@ -246,7 +260,7 @@ function createApp({
       }
       if (decideAccess(settings, user.id) === 'allowed') {
         await rooms.addMember(room, user.id); // so they can still get back in once it's locked
-        return sendJson(res, 200, { status: 'allowed' });
+        return sendJson(res, 200, { status: 'allowed', kind: settings.kind });
       }
       const status = rooms.requestEntry(room, { userId: user.id, name: body.name, email: user.email });
       return sendJson(res, 200, { status });
@@ -260,7 +274,7 @@ function createApp({
       } catch {
         return sendJson(res, 400, { error: 'Invalid request body.' });
       }
-      const out = await ai.handle({ room, user, body });
+      const out = await ai.handle({ room, user, body, kind: settings ? settings.kind : 'code' });
       return sendJson(res, out.status, out.body);
     }
 
@@ -268,13 +282,15 @@ function createApp({
       if (!settings) {
         return sendJson(res, 200, { status: (await roomHasContent(room)) ? 'allowed' : 'not-found' });
       }
-      if (decideAccess(settings, user.id) === 'allowed') return sendJson(res, 200, { status: 'allowed' });
+      if (decideAccess(settings, user.id) === 'allowed') {
+        return sendJson(res, 200, { status: 'allowed', kind: settings.kind });
+      }
       return sendJson(res, 200, { status: rooms.getRequestStatus(room, user.id) || 'locked' });
     }
 
     if (action === 'state' && req.method === 'GET') {
       if (!settings) {
-        return sendJson(res, 200, { legacy: true, isOwner: false, locked: false, chatDisabled: false });
+        return sendJson(res, 200, { legacy: true, isOwner: false, locked: false, chatDisabled: false, kind: 'code' });
       }
       if (decideAccess(settings, user.id) !== 'allowed') return sendJson(res, 403, { error: 'Not in this room.' });
       const payload = statePayload(settings, user.id);

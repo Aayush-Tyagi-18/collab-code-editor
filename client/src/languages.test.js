@@ -26,7 +26,16 @@ describe('LANGUAGES registry', () => {
     for (const [id, lang] of Object.entries(LANGUAGES)) {
       expect(typeof lang.label, id).toBe('string');
       expect(typeof lang.cm, id).toBe('function');
-      expect(lang.template.length, id).toBeGreaterThan(0);
+      expect(typeof lang.template, id).toBe('string');
+      // The notes in a study room start blank on purpose; programming languages start with a hello-world.
+      if (id !== 'notes') expect(lang.template.length, id).toBeGreaterThan(0);
     }
+  });
+
+  it('has a notes mode for study rooms, which wraps lines and is not a programming language', () => {
+    expect(LANGUAGES.notes.label).toBe('Notes');
+    expect(LANGUAGES.notes.template).toBe('');
+    expect(getLanguage('notes')).toBe('notes');
+    expect(Array.isArray(LANGUAGES.notes.cm())).toBe(true);
   });
 });

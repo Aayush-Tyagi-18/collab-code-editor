@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
-import Landing, { GITHUB_URL, LINKEDIN_URL } from './Landing.jsx';
+import Landing, { GITHUB_URL, LINKEDIN_URL, TAP_WINDOW_MS } from './Landing.jsx';
+import { TIMINGS } from './Transform.jsx';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -90,5 +91,78 @@ describe('mascot', () => {
     act(() => vi.advanceTimersByTime(30000));
     expect(mascot().getAttribute('data-mood')).toBe('smile');
     delete window.matchMedia;
+  });
+});
+
+describe('the transformation', () => {
+  const mascot = () => screen.getByLabelText('Make the mascot laugh');
+  const tap = (n, gap = 200) => {
+    for (let i = 0; i < n; i++) {
+      fireEvent.click(mascot());
+      act(() => vi.advanceTimersByTime(gap));
+    }
+  };
+
+  it('code mode shows the coding pitch and the demo', () => {
+    render(<Landing onGetStarted={() => {}} mode="code" onModeChange={() => {}} />);
+    expect(screen.getByText('Write code together, live.')).toBeTruthy();
+    expect(screen.getByText('See it in action')).toBeTruthy();
+  });
+
+  it('three quick taps play the flash and then switch to study mode, once', () => {
+    const onModeChange = vi.fn();
+    const { container } = render(<Landing onGetStarted={() => {}} mode="code" onModeChange={onModeChange} />);
+    tap(3);
+    expect(container.querySelector('.xform')).toBeTruthy(); // the mascot is flying to the middle
+    expect(container.querySelector('.landing--xform')).toBeTruthy(); // the original is hidden meanwhile
+    expect(onModeChange).not.toHaveBeenCalled(); // not until the flash peaks
+    act(() => vi.advanceTimersByTime(TIMINGS.switchAt));
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+    expect(onModeChange).toHaveBeenCalledWith('study');
+    act(() => vi.advanceTimersByTime(TIMINGS.done));
+    expect(container.querySelector('.xform')).toBeNull();
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('two taps, or three slow ones, do nothing but laugh', () => {
+    const onModeChange = vi.fn();
+    const { container } = render(<Landing onGetStarted={() => {}} mode="code" onModeChange={onModeChange} />);
+    tap(2);
+    expect(mascot().getAttribute('data-mood')).toBe('laugh');
+    act(() => vi.advanceTimersByTime(TAP_WINDOW_MS + 100));
+    tap(2, TAP_WINDOW_MS / 2 + 100); // the first tap has expired by the third
+    expect(container.querySelector('.xform')).toBeNull();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(onModeChange).not.toHaveBeenCalled();
+  });
+
+  it('study mode shows the study pitch, no coding demo, and three taps go back', () => {
+    const onModeChange = vi.fn();
+    render(<Landing onGetStarted={() => {}} mode="study" onModeChange={onModeChange} />);
+    expect(screen.getByText('Study together, live.')).toBeTruthy();
+    expect(screen.getByText('Notes, together')).toBeTruthy();
+    expect(screen.queryByText('See it in action')).toBeNull();
+    expect(screen.getByText(/three times to go back/)).toBeTruthy();
+    tap(3);
+    act(() => vi.advanceTimersByTime(TIMINGS.switchAt));
+    expect(onModeChange).toHaveBeenCalledWith('code');
+  });
+
+  it('with reduced motion there is no flash, the mode just changes', () => {
+    window.matchMedia = () => ({ matches: true });
+    const onModeChange = vi.fn();
+    const { container } = render(<Landing onGetStarted={() => {}} mode="code" onModeChange={onModeChange} />);
+    tap(3, 100);
+    expect(onModeChange).toHaveBeenCalledWith('study');
+    expect(container.querySelector('.xform')).toBeNull();
+    delete window.matchMedia;
+  });
+
+  it('works without any mode props (the page can still be used on its own)', () => {
+    const { container } = render(<Landing onGetStarted={() => {}} />);
+    tap(3);
+    act(() => vi.advanceTimersByTime(TIMINGS.done + 100));
+    expect(container.querySelector('.xform')).toBeNull();
+    expect(screen.getByText('Write code together, live.')).toBeTruthy(); // nobody changed the mode
   });
 });

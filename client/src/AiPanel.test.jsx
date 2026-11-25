@@ -206,3 +206,90 @@ describe('editing', () => {
     expect(screen.queryByText('Undo')).toBeNull();
   });
 });
+
+describe('in a study room', () => {
+  const studyPosts = () => posts().map(([, o]) => JSON.parse(o.body));
+  async function studySetup(props = {}) {
+    return setup({ kind: 'study', fileId: null, fileName: '', ...props });
+  }
+
+  it('offers the four study modes instead of Ask / Edit the file', async () => {
+    await studySetup();
+    await openPanel();
+    for (const label of ['Ask', 'Quiz me', 'Guide me', 'Summarise']) {
+      expect(screen.getByRole('button', { name: label, pressed: label === 'Ask' })).toBeTruthy();
+    }
+    expect(screen.queryByText('Edit the file')).toBeNull();
+    expect(screen.getByText(/using the shared notes/)).toBeTruthy();
+  });
+
+  it('is usable with no open file (it works from the notes)', async () => {
+    await studySetup();
+    await openPanel();
+    expect(screen.queryByText('Open a file first.')).toBeNull();
+    expect(screen.getByLabelText('Message for Bit').disabled).toBe(false);
+  });
+
+  it('asks about the notes: the mode and prompt go to the server, with no file', async () => {
+    routes['POST /rooms/abc234/ai'] = reply(200, { reply: 'It is how plants make food.' });
+    await studySetup();
+    await openPanel();
+    type('What is photosynthesis?');
+    fireEvent.click(screen.getByText('Ask', { selector: '.ai-input-row button' }));
+    expect(await screen.findByText('It is how plants make food.')).toBeTruthy();
+    expect(studyPosts()[0]).toEqual({ mode: 'ask', prompt: 'What is photosynthesis?', fileId: null });
+  });
+
+  it('Quiz me and Summarise can be sent with nothing typed; Ask and Guide me cannot', async () => {
+    routes['POST /rooms/abc234/ai'] = reply(200, { reply: '1. Question?' });
+    await studySetup();
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Quiz me' }));
+    const send = screen.getByText('Quiz', { selector: '.ai-input-row button' });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(await screen.findByText('1. Question?')).toBeTruthy();
+    expect(studyPosts()[0]).toMatchObject({ mode: 'quiz', prompt: '' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guide me' }));
+    expect(screen.getByText('Guide', { selector: '.ai-input-row button' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(screen.getByText('Ask', { selector: '.ai-input-row button' }).disabled).toBe(true);
+  });
+
+  it('each mode has its own suggestions, and a suggestion sends in that mode', async () => {
+    routes['POST /rooms/abc234/ai'] = reply(200, { reply: 'ok' });
+    await studySetup();
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Summarise' }));
+    fireEvent.click(screen.getByText('What should I revise?'));
+    await waitFor(() => expect(studyPosts()).toHaveLength(1));
+    expect(studyPosts()[0]).toMatchObject({ mode: 'summary', prompt: 'What should I revise?' });
+  });
+
+  it('says when Bit only read the start of long notes', async () => {
+    routes['POST /rooms/abc234/ai'] = reply(200, { reply: 'Summary here', truncated: true });
+    await studySetup();
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Summarise' }));
+    fireEvent.click(screen.getByText('Go', { selector: '.ai-input-row button' }));
+    expect(await screen.findByText('Summary here')).toBeTruthy();
+    expect(screen.getByText(/first 8,000 characters/)).toBeTruthy();
+  });
+
+  it('shows the server\'s reason, such as empty notes', async () => {
+    routes['POST /rooms/abc234/ai'] = reply(400, { error: 'The notes are empty, so there is nothing to work from yet. Write something first.' });
+    await studySetup();
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Quiz me' }));
+    fireEvent.click(screen.getByText('Quiz', { selector: '.ai-input-row button' }));
+    expect(await screen.findByText(/notes are empty/)).toBeTruthy();
+  });
+
+  it('a coding room still has Ask / Edit the file and no study modes', async () => {
+    await setup();
+    await openPanel();
+    expect(screen.getByText('Edit the file')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Quiz me' })).toBeNull();
+  });
+});

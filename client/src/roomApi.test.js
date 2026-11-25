@@ -28,12 +28,17 @@ describe('requests', () => {
     expect(url).not.toContain('tok-123');
   });
 
-  it('createRoom POSTs to /rooms', async () => {
+  it('createRoom POSTs to /rooms, as a coding room unless told otherwise', async () => {
     await createRoom(ctx);
     const [url, opts] = lastCall();
     expect(url).toBe('http://server/rooms');
     expect(opts.method).toBe('POST');
-    expect(opts.body).toBeUndefined();
+    expect(JSON.parse(opts.body)).toEqual({ kind: 'code' });
+  });
+
+  it('createRoom can ask for a study room', async () => {
+    await createRoom(ctx, 'study');
+    expect(JSON.parse(lastCall()[1].body)).toEqual({ kind: 'study' });
   });
 
   it('joinRoom sends the display name as JSON', async () => {

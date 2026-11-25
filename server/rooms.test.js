@@ -236,7 +236,7 @@ test('room state: guests see the flags only; the owner also sees the waiting lis
     await setSettings(port, room, { chatDisabled: true });
 
     const guest = (await api(port, 'GET', `/rooms/${room}/state`, 'tok-alice')).body;
-    assert.deepStrictEqual(guest, { legacy: false, isOwner: false, locked: false, chatDisabled: true });
+    assert.deepStrictEqual(guest, { legacy: false, isOwner: false, locked: false, chatDisabled: true, kind: 'code' });
 
     const owner = (await api(port, 'GET', `/rooms/${room}/state`, 'tok-owner')).body;
     assert.strictEqual(owner.isOwner, true);
@@ -357,4 +357,69 @@ test('a server error in a handler returns 500 instead of crashing the server', a
     await new Promise((r) => app.server.close(r));
     await app.ldb.destroy();
   }
+});
+
+// ---------- room kinds: coding rooms and study rooms ----------
+
+test('a room is a coding room unless the creator asks for a study room', async () => {
+  await withApp({}, async ({ port }) => {
+    const plain = await createRoom(port);
+    assert.strictEqual((await api(port, 'GET', `/rooms/${plain}/state`, 'tok-owner')).body.kind, 'code');
+
+    const code = (await api(port, 'POST', '/rooms', 'tok-owner', { kind: 'code' })).body.room;
+    assert.strictEqual((await api(port, 'GET', `/rooms/${code}/state`, 'tok-owner')).body.kind, 'code');
+
+    const study = (await api(port, 'POST', '/rooms', 'tok-owner', { kind: 'study' })).body.room;
+    assert.strictEqual((await api(port, 'GET', `/rooms/${study}/state`, 'tok-owner')).body.kind, 'study');
+  });
+});
+
+test('an unknown kind is refused and no room is made', async () => {
+  await withApp({}, async ({ port }) => {
+    for (const kind of ['nope', 'STUDY', 5, null, ['study']]) {
+      assert.strictEqual((await api(port, 'POST', '/rooms', 'tok-owner', { kind })).status, 400, String(kind));
+    }
+    assert.strictEqual((await api(port, 'POST', '/rooms', 'tok-owner', null)).status, 400);
+  });
+});
+
+test('joining tells the person what kind of room it is, so they land in the right one', async () => {
+  await withApp({}, async ({ port }) => {
+    const study = (await api(port, 'POST', '/rooms', 'tok-owner', { kind: 'study' })).body.room;
+    const code = await createRoom(port);
+    assert.deepStrictEqual((await join(port, study, 'tok-alice')).body, { status: 'allowed', kind: 'study' });
+    assert.deepStrictEqual((await join(port, code, 'tok-alice')).body, { status: 'allowed', kind: 'code' });
+    assert.deepStrictEqual((await api(port, 'GET', `/rooms/${study}/access`, 'tok-alice')).body, { status: 'allowed', kind: 'study' });
+  });
+});
+
+test('a locked study room still makes a newcomer wait, then reports the kind once they are admitted', async () => {
+  await withApp({}, async ({ port }) => {
+    const room = (await api(port, 'POST', '/rooms', 'tok-owner', { kind: 'study' })).body.room;
+    await setSettings(port, room, { locked: true });
+    assert.strictEqual((await join(port, room, 'tok-bob', 'Bob')).body.status, 'pending');
+    await api(port, 'POST', `/rooms/${room}/requests/u-bob/admit`, 'tok-owner');
+    assert.deepStrictEqual((await api(port, 'GET', `/rooms/${room}/access`, 'tok-bob')).body, { status: 'allowed', kind: 'study' });
+  });
+});
+
+test('a room from before ownership existed is a coding room', async () => {
+  await withApp({}, async ({ port }) => {
+    const legacy = await connectDoc(port, 'oldroom', 'tok-alice');
+    legacy.doc.getText('code').insert(0, 'hello');
+    await waitFor(() => false, 300);
+    legacy.close();
+    assert.strictEqual((await api(port, 'GET', '/rooms/oldroom/state', 'tok-bob')).body.kind, 'code');
+  });
+});
+
+test('the kind survives a server restart', async () => {
+  const dbDir = tmpDir();
+  let room;
+  await withApp({ dbDir }, async ({ port }) => {
+    room = (await api(port, 'POST', '/rooms', 'tok-owner', { kind: 'study' })).body.room;
+  });
+  await withApp({ dbDir }, async ({ port }) => {
+    assert.strictEqual((await api(port, 'GET', `/rooms/${room}/state`, 'tok-owner')).body.kind, 'study');
+  });
 });

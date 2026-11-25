@@ -70,13 +70,13 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const enterRoom = (room, { withConfetti } = {}) => {
+  const enterRoom = (room, { withConfetti, kind = 'code' } = {}) => {
     const trimmedName = name.trim() || `guest-${Math.floor(Math.random() * 1000)}`;
     const color = COLORS[Math.floor(Math.random() * COLORS.length)];
     localStorage.setItem(NAME_KEY, trimmedName);
     saveRecentRoom(room);
     if (withConfetti) celebrate();
-    setTimeout(() => onEnter({ room, user: { name: trimmedName, color } }), withConfetti ? 280 : 0);
+    setTimeout(() => onEnter({ room, kind, user: { name: trimmedName, color } }), withConfetti ? 280 : 0);
   };
 
   const handleRemoveRoom = (e, room) => {
@@ -94,16 +94,17 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
 
   // The server makes the room and records you as its owner, which is what
   // later lets you lock it, turn chat off, and admit people.
-  const handleCreate = async () => {
+  // kind: 'code' or 'study'. Both are the same room underneath.
+  const handleCreate = async (kind) => {
     setJoinError('');
     setChecking(true);
-    const res = await createRoom(ctx());
+    const res = await createRoom(ctx(), kind);
     setChecking(false);
     if (!res.ok) {
       setJoinError(describeFailure(res, "Couldn't create a room. Please try again."));
       return;
     }
-    enterRoom(res.data.room, { withConfetti: true });
+    enterRoom(res.data.room, { withConfetti: true, kind });
   };
 
   // Every way into a room (typing a code, clicking a recent one, following an
@@ -120,7 +121,7 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
     }
     switch (res.data.status) {
       case 'allowed':
-        enterRoom(room);
+        enterRoom(room, { kind: res.data.kind });
         break;
       case 'pending':
         setWaiting({ room });
@@ -145,9 +146,9 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
         name={displayName()}
         baseUrl={HTTP_URL}
         token={authSession.access_token}
-        onAllowed={() => {
+        onAllowed={(kind) => {
           setWaiting(null);
-          enterRoom(waiting.room);
+          enterRoom(waiting.room, { kind });
         }}
         onCancel={() => setWaiting(null)}
       />
@@ -199,8 +200,11 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
           </div>
         ) : (
           <div className="lobby-actions">
-            <button className="lobby-primary" onClick={handleCreate} disabled={checking}>
-              Start a room
+            <button className="lobby-primary" onClick={() => handleCreate('code')} disabled={checking}>
+              Start a coding room
+            </button>
+            <button className="lobby-study" onClick={() => handleCreate('study')} disabled={checking}>
+              Start a study room
             </button>
 
             <div className="lobby-rule">or join one</div>

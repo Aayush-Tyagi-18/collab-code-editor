@@ -12,6 +12,15 @@ import {
   clearPendingInvite
 } from './invite.js';
 
+const MODE_KEY = 'collab-mode';
+const readMode = () => {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'study' ? 'study' : 'code';
+  } catch {
+    return 'code';
+  }
+};
+
 // An invite link (/r/abc234) has to survive signing in or signing up first,
 // so it is remembered as well as read from the address bar.
 function initialInvite() {
@@ -31,6 +40,26 @@ export default function App() {
   // Signed-out visitors see the landing page first. Someone with an invite
   // link goes straight to sign-in: they already know why they are here.
   const [showAuth, setShowAuth] = useState(() => Boolean(invite));
+  // 'code' or 'study': the look of the front page and lobby (the landing page's
+  // mascot flips it). Inside a room, that room's own kind decides instead.
+  const [mode, setModeState] = useState(readMode);
+  const setMode = (next) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      /* not remembered, still applies for now */
+    }
+  };
+
+  // The page's colours: the study theme is a set of CSS variables switched on
+  // by an attribute on <html>. Entering a room sets the mode to that room's
+  // kind (see onEnter below), so this covers the room screens as well.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (mode === 'study') root.dataset.theme = 'study';
+    else delete root.dataset.theme;
+  }, [mode]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setAuthSession(data.session));
@@ -70,7 +99,9 @@ export default function App() {
   }
 
   if (!authSession) {
-    if (!showAuth) return <Landing onGetStarted={() => setShowAuth(true)} />;
+    if (!showAuth) {
+      return <Landing onGetStarted={() => setShowAuth(true)} mode={mode} onModeChange={setMode} />;
+    }
     return <Auth onAuthed={setAuthSession} inviteRoom={invite} onBack={() => setShowAuth(false)} />;
   }
 
@@ -82,7 +113,9 @@ export default function App() {
         onInviteDone={dismissInvite}
         onEnter={(session) => {
           dismissInvite(); // whichever room they went into, the invite is used up
-          setRoomSession(session);
+          const kind = session.kind === 'study' ? 'study' : 'code';
+          setMode(kind); // back in the lobby afterwards, it still looks like the last room
+          setRoomSession({ ...session, kind });
         }}
       />
     );
@@ -91,6 +124,7 @@ export default function App() {
   return (
     <Room
       room={roomSession.room}
+      kind={roomSession.kind}
       user={roomSession.user}
       authSession={authSession}
       onLeave={() => setRoomSession(null)}

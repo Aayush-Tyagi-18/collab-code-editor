@@ -40,7 +40,8 @@ describe('opening an invite link', () => {
     setup();
     expect(screen.getByText('abc234')).toBeTruthy();
     expect(screen.getByText('Join room')).toBeTruthy();
-    expect(screen.queryByText('Start a room')).toBeNull();
+    expect(screen.queryByText('Start a coding room')).toBeNull();
+    expect(screen.queryByText('Start a study room')).toBeNull();
     expect(screen.queryByPlaceholderText('room code')).toBeNull();
   });
 
@@ -52,7 +53,8 @@ describe('opening an invite link', () => {
 
   it('shows no invite card without an invite', () => {
     setup({ inviteRoom: null });
-    expect(screen.getByText('Start a room')).toBeTruthy();
+    expect(screen.getByText('Start a coding room')).toBeTruthy();
+    expect(screen.getByText('Start a study room')).toBeTruthy();
     expect(screen.queryByText('Join room')).toBeNull();
     expect(screen.queryByText(/invited/i)).toBeNull();
   });
@@ -66,6 +68,14 @@ describe('opening an invite link', () => {
     expect(onEnter.mock.calls[0][0].room).toBe('abc234');
     expect(onEnter.mock.calls[0][0].user.name).toBe('Sam');
     expect(joinBodies()).toEqual([{ name: 'Sam' }]);
+  });
+
+  it('an invite to a study room lands the guest in a study room', async () => {
+    routes['POST /rooms/abc234/join'] = reply(200, { status: 'allowed', kind: 'study' });
+    const { onEnter } = setup();
+    fireEvent.click(screen.getByText('Join room'));
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+    expect(onEnter.mock.calls[0][0].kind).toBe('study');
   });
 
   it('a locked room still makes the guest wait for the host (an invite is not a key)', async () => {

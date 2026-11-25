@@ -27,7 +27,8 @@ export async function request({ baseUrl, token }, method, path, body) {
 
 const code = (room) => encodeURIComponent(room);
 
-export const createRoom = (ctx) => request(ctx, 'POST', '/rooms');
+// kind: 'code' (default) or 'study'
+export const createRoom = (ctx, kind = 'code') => request(ctx, 'POST', '/rooms', { kind });
 export const joinRoom = (ctx, room, name) => request(ctx, 'POST', `/rooms/${code(room)}/join`, { name });
 export const getAccess = (ctx, room) => request(ctx, 'GET', `/rooms/${code(room)}/access`);
 export const getRoomState = (ctx, room) => request(ctx, 'GET', `/rooms/${code(room)}/state`);

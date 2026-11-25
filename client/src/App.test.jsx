@@ -45,6 +45,7 @@ const user = { name: 'Jamie', color: '#fff' };
 beforeEach(() => {
   localStorage.clear();
   window.history.replaceState(null, '', '/');
+  delete document.documentElement.dataset.theme;
   authState.session = null;
   authState.listener = null;
   for (const k of Object.keys(seen)) delete seen[k];
@@ -212,5 +213,74 @@ describe('the address bar', () => {
     expect(here()).toBe('/?x=1#access_token=secret'); // untouched
     await act(async () => release());
     supabase.auth.getSession = realGet;
+  });
+});
+
+describe('study mode', () => {
+  const theme = () => document.documentElement.dataset.theme;
+
+  it('the landing page starts in coding mode, with the coding colours', async () => {
+    await open('/');
+    expect(seen.landing.mode).toBe('code');
+    expect(theme()).toBeUndefined();
+  });
+
+  it('the mascot\'s mode change switches the colours and is remembered', async () => {
+    await open('/');
+    await act(async () => seen.landing.onModeChange('study'));
+    expect(seen.landing.mode).toBe('study');
+    expect(theme()).toBe('study');
+    expect(localStorage.getItem('collab-mode')).toBe('study');
+    await act(async () => seen.landing.onModeChange('code'));
+    expect(theme()).toBeUndefined();
+    expect(localStorage.getItem('collab-mode')).toBe('code');
+  });
+
+  it('a returning visitor comes back to the mode they left in', async () => {
+    localStorage.setItem('collab-mode', 'study');
+    await open('/');
+    expect(seen.landing.mode).toBe('study');
+    expect(theme()).toBe('study');
+  });
+
+  it('ignores a corrupted saved mode', async () => {
+    localStorage.setItem('collab-mode', 'hacker');
+    await open('/');
+    expect(seen.landing.mode).toBe('code');
+  });
+
+  it('entering a study room opens it as a study room, in the study colours', async () => {
+    await open('/', SIGNED_IN);
+    await act(async () => seen.lobby.onEnter({ room: 'stu234', kind: 'study', user }));
+    expect(seen.room.kind).toBe('study');
+    expect(theme()).toBe('study');
+  });
+
+  it('a coding room gets the coding colours even if the front page was in study mode', async () => {
+    localStorage.setItem('collab-mode', 'study');
+    await open('/', SIGNED_IN);
+    expect(theme()).toBe('study'); // the lobby follows the saved mode
+    await act(async () => seen.lobby.onEnter({ room: 'abc234', kind: 'code', user }));
+    expect(seen.room.kind).toBe('code');
+    expect(theme()).toBeUndefined();
+  });
+
+  it('a room entered with no kind (or a strange one) is a coding room', async () => {
+    await open('/', SIGNED_IN);
+    await act(async () => seen.lobby.onEnter({ room: 'abc234', user }));
+    expect(seen.room.kind).toBe('code');
+    await act(async () => seen.room.onLeave());
+    await act(async () => seen.lobby.onEnter({ room: 'abc234', kind: 'weird', user }));
+    expect(seen.room.kind).toBe('code');
+  });
+
+  it('after leaving a study room the lobby still looks like study, and a sign-out keeps it too', async () => {
+    await open('/', SIGNED_IN);
+    await act(async () => seen.lobby.onEnter({ room: 'stu234', kind: 'study', user }));
+    await act(async () => seen.room.onLeave());
+    expect(screen.getByTestId('lobby')).toBeTruthy();
+    expect(theme()).toBe('study');
+    await act(async () => authState.listener('SIGNED_OUT', null));
+    expect(seen.landing.mode).toBe('study');
   });
 });
