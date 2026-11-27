@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
-import Landing, { GITHUB_URL, LINKEDIN_URL, TAP_WINDOW_MS } from './Landing.jsx';
+import Landing, { GITHUB_URL, LINKEDIN_URL, TAP_WINDOW_MS, BUBBLE_DELAY_MS } from './Landing.jsx';
 import { TIMINGS } from './Transform.jsx';
 
 beforeEach(() => vi.useFakeTimers());
@@ -142,7 +142,6 @@ describe('the transformation', () => {
     expect(screen.getByText('Study together, live.')).toBeTruthy();
     expect(screen.getByText('Notes, together')).toBeTruthy();
     expect(screen.queryByText('See it in action')).toBeNull();
-    expect(screen.getByText(/three times to go back/)).toBeTruthy();
     tap(3);
     act(() => vi.advanceTimersByTime(TIMINGS.switchAt));
     expect(onModeChange).toHaveBeenCalledWith('code');
@@ -164,5 +163,71 @@ describe('the transformation', () => {
     act(() => vi.advanceTimersByTime(TIMINGS.done + 100));
     expect(container.querySelector('.xform')).toBeNull();
     expect(screen.getByText('Write code together, live.')).toBeTruthy(); // nobody changed the mode
+  });
+});
+
+describe('the mascot\'s speech bubble', () => {
+  const mascot = () => screen.getByLabelText('Make the mascot laugh');
+  const bubble = (c) => c.querySelector('.mascot-bubble');
+  const wait = (ms) => act(() => vi.advanceTimersByTime(ms));
+
+  it('waits a moment, then says to tap three times if you do not want to code', () => {
+    const { container } = render(<Landing onGetStarted={() => {}} />);
+    expect(bubble(container)).toBeNull();
+    wait(BUBBLE_DELAY_MS - 1);
+    expect(bubble(container)).toBeNull();
+    wait(1);
+    expect(bubble(container).textContent).toBe("Tap me 3 times if you don't wanna code");
+  });
+
+  it('in study mode it offers the way back instead', () => {
+    const { container } = render(<Landing onGetStarted={() => {}} mode="study" />);
+    wait(BUBBLE_DELAY_MS);
+    expect(bubble(container).textContent).toBe('Tap me 3 times to get back to coding');
+  });
+
+  it('counts the taps: two more, then one more', () => {
+    const { container } = render(<Landing onGetStarted={() => {}} />);
+    wait(BUBBLE_DELAY_MS);
+    fireEvent.click(mascot());
+    expect(bubble(container).textContent).toBe('Two more…');
+    fireEvent.click(mascot());
+    expect(bubble(container).textContent).toBe('One more!');
+  });
+
+  it('goes back to the first line if the taps run out', () => {
+    const { container } = render(<Landing onGetStarted={() => {}} />);
+    wait(BUBBLE_DELAY_MS);
+    fireEvent.click(mascot());
+    wait(TAP_WINDOW_MS + 50);
+    expect(bubble(container).textContent).toMatch(/^Tap me 3 times/);
+  });
+
+  it('is gone while the transformation plays, and says the other line afterwards', () => {
+    const Page = () => {
+      const [mode, setMode] = React.useState('code');
+      return <Landing onGetStarted={() => {}} mode={mode} onModeChange={setMode} />;
+    };
+    const { container } = render(<Page />);
+    wait(BUBBLE_DELAY_MS);
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(mascot());
+      wait(200);
+    }
+    expect(container.querySelector('.xform')).toBeTruthy();
+    expect(bubble(container)).toBeNull();
+    wait(TIMINGS.done + 100);
+    expect(container.querySelector('.xform')).toBeNull();
+    wait(BUBBLE_DELAY_MS);
+    expect(bubble(container).textContent).toBe('Tap me 3 times to get back to coding');
+  });
+
+  it('is hidden from screen readers (the button already says what it does) and cleans up its timers', () => {
+    const { container, unmount } = render(<Landing onGetStarted={() => {}} />);
+    wait(BUBBLE_DELAY_MS);
+    expect(bubble(container).getAttribute('aria-hidden')).toBe('true');
+    fireEvent.click(mascot());
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

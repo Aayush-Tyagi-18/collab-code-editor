@@ -1362,3 +1362,25 @@ body.is-resizing { user-select: none; cursor: col-resize; }
   .study-side { width: 100%; flex-direction: row; flex-wrap: wrap; overflow: visible; }
   .study-side .study-card { flex: 1 1 260px; }
 }
+
+/* ===========================================================
+   The mascot's speech bubble on the landing page.
+   Appended after the study-room CSS.
+   =========================================================== */
+.landing-mascot-wrap { position: relative; justify-self: center; display: flex; flex-direction: column; align-items: center; }
+.mascot-bubble {
+  position: relative; max-width: 230px; margin-bottom: 14px; padding: 10px 16px; text-align: center;
+  background: var(--text); color: var(--bg-void); border-radius: 18px;
+  font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; line-height: 1.35;
+  box-shadow: var(--shadow-float); transform-origin: 50% 100%;
+  animation: bubble-pop 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.mascot-bubble::after {
+  content: ''; position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; margin-left: -7px;
+  background: var(--text); transform: rotate(45deg); border-radius: 0 0 4px 0;
+}
+.mascot-bubble[data-taps='1'], .mascot-bubble[data-taps='2'] { animation: bubble-wobble 0.3s ease-out; }
+@keyframes bubble-pop { from { opacity: 0; transform: scale(0.6) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes bubble-wobble { 0% { transform: scale(1); } 40% { transform: scale(1.08) rotate(-1.5deg); } 100% { transform: scale(1); } }
+@media (max-width: 760px) { .landing-mascot-wrap { grid-row: 1; justify-self: start; align-items: flex-start; } .mascot-bubble::after { left: 40px; } }
+@media (prefers-reduced-motion: reduce) { .mascot-bubble, .mascot-bubble[data-taps='1'], .mascot-bubble[data-taps='2'] { animation: none; } }

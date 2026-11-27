@@ -4,8 +4,8 @@ import { MascotGear } from './Mascot.jsx';
 import Transform from './Transform.jsx';
 
 // Put your own profile links here.
-export const GITHUB_URL = 'https://github.com/Aayush-Tyagi-18';
-export const LINKEDIN_URL = 'https://www.linkedin.com/in/aayush-tyagi-b67059286';
+export const GITHUB_URL = 'https://github.com/YOUR-GITHUB-USERNAME';
+export const LINKEDIN_URL = 'https://www.linkedin.com/in/YOUR-LINKEDIN-ID';
 
 const GithubIcon = () => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
@@ -37,12 +37,14 @@ const prefersReducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // onTripleTap(rect): called with the mascot's position on the page after the
-// third quick tap.
-export function LiveMascot({ size = 200, onTripleTap }) {
+// third quick tap. onTapCount(n): how many quick taps so far (1, 2), and 0 once
+// they have run out or the transformation starts; the speech bubble uses it.
+export function LiveMascot({ size = 200, onTripleTap, onTapCount }) {
   const [mood, setMood] = useState('smile'); // smile | wink | laugh
   const resetTimer = useRef(null);
   const taps = useRef([]);
   const button = useRef(null);
+  const tapReset = useRef(null);
 
   useEffect(() => {
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,15 +64,28 @@ export function LiveMascot({ size = 200, onTripleTap }) {
     return () => clearTimeout(t);
   }, []);
 
-  useEffect(() => () => clearTimeout(resetTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(resetTimer.current);
+      clearTimeout(tapReset.current);
+    },
+    []
+  );
 
   const laughNow = () => {
     const t = Date.now();
     taps.current = [...taps.current.filter((x) => t - x < TAP_WINDOW_MS), t];
     if (onTripleTap && taps.current.length >= 3) {
       taps.current = [];
+      clearTimeout(tapReset.current);
+      if (onTapCount) onTapCount(0);
       onTripleTap(button.current ? button.current.getBoundingClientRect() : null);
       return;
+    }
+    if (onTapCount) {
+      onTapCount(taps.current.length);
+      clearTimeout(tapReset.current);
+      tapReset.current = setTimeout(() => onTapCount(0), TAP_WINDOW_MS);
     }
     setMood('laugh');
     clearTimeout(resetTimer.current);
@@ -110,6 +125,32 @@ export function LiveMascot({ size = 200, onTripleTap }) {
         <MascotGear />
       </svg>
     </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// What the mascot says. It waits a moment, then speaks up; once someone starts
+// tapping it counts them in. The words follow the page's mode.
+// ---------------------------------------------------------------------------
+export const BUBBLE_DELAY_MS = 1500;
+const BUBBLE_LINES = {
+  code: "Tap me 3 times if you don't wanna code",
+  study: 'Tap me 3 times to get back to coding'
+};
+const BUBBLE_TAPS = { 1: 'Two more…', 2: 'One more!' };
+
+export function MascotBubble({ mode = 'code', taps = 0 }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), BUBBLE_DELAY_MS);
+    return () => clearTimeout(t);
+  }, []);
+  if (!ready) return null;
+  // aria-hidden: it repeats what the (labelled) button already offers
+  return (
+    <div className="mascot-bubble" aria-hidden="true" data-taps={taps}>
+      {BUBBLE_TAPS[taps] || BUBBLE_LINES[mode === 'study' ? 'study' : 'code']}
+    </div>
   );
 }
 
@@ -239,6 +280,7 @@ export function Flowchart() {
 // only asks for the change through onModeChange.
 export default function Landing({ onGetStarted, mode = 'code', onModeChange = () => {} }) {
   const [fx, setFx] = useState(null); // { to, rect } while the transformation plays
+  const [taps, setTaps] = useState(0); // quick taps on the mascot so far
   const study = mode === 'study';
 
   const transform = (rect) => {
@@ -292,12 +334,15 @@ export default function Landing({ onGetStarted, mode = 'code', onModeChange = ()
             </button>
             <span className="landing-hint">
               {study
-                ? 'Pick coding or study when you start a room. Tap the mascot three times to go back.'
+                ? 'Pick coding or study when you start a room.'
                 : 'Free to use. Sign in with GitHub, Google or email.'}
             </span>
           </div>
         </div>
-        <LiveMascot size={210} onTripleTap={transform} />
+        <div className="landing-mascot-wrap">
+          {!fx && <MascotBubble key={mode} mode={mode} taps={taps} />}
+          <LiveMascot size={210} onTripleTap={transform} onTapCount={setTaps} />
+        </div>
       </section>
 
       {!study && (

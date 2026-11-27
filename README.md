@@ -46,7 +46,8 @@ accounts.
   checklist, voice and chat, and Bit as a tutor that quizzes you from the notes,
   summarises them, answers questions or guides you with questions instead of
   answers. Start one from the lobby, or tap the landing-page mascot three times
-  to watch it fly to the middle, flash and evolve into its study form
+  (its speech bubble says "Tap me 3 times if you don't wanna code", then counts
+  you in) to watch it fly to the middle, flash and evolve into its study form
 - **Host controls**: whoever creates a room owns it and can **lock** it (newcomers
   must ask to join; the host sees who is waiting and admits or denies them) and
   **turn chat off** (only the host can post). Both are enforced by the server
@@ -248,7 +249,7 @@ cd client && npm test   # Vitest
   store). A
   further 4 tests exercise the real `pg` driver and run when `TEST_DATABASE_URL`
   points at a Postgres server.
-- **Client (410 tests):** the API layer, polling hook, host panel, waiting
+- **Client (416 tests):** the API layer, polling hook, host panel, waiting
   screen, chat panel, and the lobby, room and app screens (with the network and
   heavy children faked); the multi-file data model, including concurrent cases
   simulated with several copies of a document (two people opening an empty room
