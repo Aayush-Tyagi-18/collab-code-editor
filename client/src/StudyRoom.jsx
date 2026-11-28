@@ -4,6 +4,7 @@ import ChatPanel from './ChatPanel.jsx';
 import AiPanel from './AiPanel.jsx';
 import FocusTimer from './FocusTimer.jsx';
 import GoalsPanel from './GoalsPanel.jsx';
+import AmbientSound from './AmbientSound.jsx';
 import RoomTopBar from './RoomTopBar.jsx';
 import NotesExport from './NotesExport.jsx';
 import { useRoomSession, HTTP_URL } from './useRoomSession.js';
@@ -42,6 +43,7 @@ export default function StudyRoom({ room, user, authSession, onLeave }) {
         <aside className="study-side">
           <FocusTimer ymap={timer} name={user.name} />
           <GoalsPanel yarr={goals} name={user.name} />
+          <AmbientSound />
         </aside>
       </main>
 

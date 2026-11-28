@@ -190,6 +190,22 @@ const trackBlobs = () => {
   return { made, restore: () => (globalThis.Blob = Real) };
 };
 
+describe('ambient sound', () => {
+  it('a study room has the ambient sound card, off to begin with and local to this person', async () => {
+    await open();
+    expect(screen.getByLabelText('Ambient sound')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rain' }).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Rain' })); // (no audio in the test browser; the click must not break the room)
+    expect([...docProvider().doc.share.keys()].filter((k) => /ambient|sound/i.test(k))).toEqual([]); // nothing about sound is ever shared
+  });
+
+  it('coding rooms do not have it', async () => {
+    render(<Room room="abc234" user={{ name: 'J', color: '#fff' }} authSession={{ access_token: 't' }} onLeave={() => {}} />);
+    await tick();
+    expect(screen.queryByLabelText('Ambient sound')).toBeNull();
+  });
+});
+
 describe('exporting the notes', () => {
   it('the notes header has an Export button that saves the room\'s notes and goals as Markdown', async () => {
     const blobs = trackBlobs();
