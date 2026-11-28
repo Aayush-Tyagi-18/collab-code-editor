@@ -176,3 +176,44 @@ describe('which kind of room opens', () => {
     expect(screen.getByTestId('sandbox')).toBeTruthy();
   });
 });
+
+// jsdom's Blob can't be read back (and FileReader hangs under fake timers), so remember what went in.
+const trackBlobs = () => {
+  const Real = globalThis.Blob;
+  const made = [];
+  globalThis.Blob = class extends Real {
+    constructor(parts, opts) {
+      super(parts, opts);
+      made.push(parts.join(''));
+    }
+  };
+  return { made, restore: () => (globalThis.Blob = Real) };
+};
+
+describe('exporting the notes', () => {
+  it('the notes header has an Export button that saves the room\'s notes and goals as Markdown', async () => {
+    const blobs = trackBlobs();
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await open();
+    docProvider().doc.getText('notes').insert(0, 'Mitochondria: the powerhouse');
+    fireEvent.change(screen.getByLabelText('New goal'), { target: { value: 'revise cell biology' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(screen.getByRole('button', { name: /Export/ }));
+    fireEvent.click(screen.getByText('Markdown'));
+    expect(blobs.made).toHaveLength(1);
+    blobs.restore();
+    const text = blobs.made[0];
+    expect(text).toContain('Mitochondria: the powerhouse');
+    expect(text).toContain('- [ ] revise cell biology');
+    expect(text).toContain('Room stu234');
+    click.mockRestore();
+  });
+
+  it('coding rooms have no export button', async () => {
+    render(<Room room="abc234" user={{ name: 'J', color: '#fff' }} authSession={{ access_token: 't' }} onLeave={() => {}} />);
+    await tick();
+    expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
+  });
+});

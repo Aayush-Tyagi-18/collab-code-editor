@@ -1384,3 +1384,35 @@ body.is-resizing { user-select: none; cursor: col-resize; }
 @keyframes bubble-wobble { 0% { transform: scale(1); } 40% { transform: scale(1.08) rotate(-1.5deg); } 100% { transform: scale(1); } }
 @media (max-width: 760px) { .landing-mascot-wrap { grid-row: 1; justify-self: start; align-items: flex-start; } .mascot-bubble::after { left: 40px; } }
 @media (prefers-reduced-motion: reduce) { .mascot-bubble, .mascot-bubble[data-taps='1'], .mascot-bubble[data-taps='2'] { animation: none; } }
+
+/* ===========================================================
+   Notes export (study room): the Export button and its menu.
+   Appended after the speech-bubble CSS.
+   =========================================================== */
+.study-notes-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.export { position: relative; display: flex; align-items: center; gap: 10px; text-transform: none; letter-spacing: 0; }
+.export-btn {
+  display: inline-flex; align-items: center; gap: 6px; background: var(--bg-raised); color: var(--text-muted);
+  border: 1px solid var(--border); border-radius: var(--r-pill); padding: 4px 12px;
+  font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 11.5px; cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+.export-btn:hover, .export-btn[aria-expanded='true'] { color: var(--text); border-color: var(--coral); }
+.export-btn:active { transform: scale(0.96); }
+.export-btn:focus-visible, .export-menu button:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+.export-menu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; min-width: 170px; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--bg-surface); border: 1px solid var(--border-hi); border-radius: var(--r-sm);
+  box-shadow: var(--shadow-card); animation: drop-in 0.15s ease;
+}
+.export-menu button {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 14px; width: 100%;
+  background: none; border: none; border-radius: 9px; padding: 8px 10px; color: var(--text);
+  font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 13px; text-align: left; cursor: pointer;
+}
+.export-menu button:hover { background: var(--bg-raised); }
+.export-menu small { font-weight: 400; font-size: 11px; color: var(--text-faint); }
+.export-msg { font-size: 11.5px; font-weight: 400; color: var(--text-muted); max-width: 240px; }
+@media (max-width: 520px) { .export-msg { display: none; } }
+@media (prefers-reduced-motion: reduce) { .export-menu { animation: none; } }

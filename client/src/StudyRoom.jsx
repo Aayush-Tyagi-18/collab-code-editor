@@ -5,7 +5,9 @@ import AiPanel from './AiPanel.jsx';
 import FocusTimer from './FocusTimer.jsx';
 import GoalsPanel from './GoalsPanel.jsx';
 import RoomTopBar from './RoomTopBar.jsx';
+import NotesExport from './NotesExport.jsx';
 import { useRoomSession, HTTP_URL } from './useRoomSession.js';
+import { listGoals } from './studyState.js';
 
 // A study room: shared notes everyone can edit (with live cursors), a shared
 // focus timer, a goals list, voice and chat, and Bit as a tutor that works from
@@ -25,7 +27,10 @@ export default function StudyRoom({ room, user, authSession, onLeave }) {
 
       <main className="study-main">
         <section className="study-notes" aria-label="Shared notes">
-          <div className="study-notes-head">Shared notes</div>
+          <div className="study-notes-head">
+            <span>Shared notes</span>
+            <NotesExport room={room} getNotes={() => notes.toString()} getGoals={() => listGoals(goals)} />
+          </div>
           <div className="study-notes-body">
             {provider ? (
               <Editor ytext={notes} awareness={provider.awareness} language="notes" />
