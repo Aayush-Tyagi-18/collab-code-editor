@@ -4,8 +4,8 @@ import { MascotGear } from './Mascot.jsx';
 import Transform from './Transform.jsx';
 
 // Put your own profile links here.
-export const GITHUB_URL = 'https://github.com/YOUR-GITHUB-USERNAME';
-export const LINKEDIN_URL = 'https://www.linkedin.com/in/YOUR-LINKEDIN-ID';
+export const GITHUB_URL = 'https://github.com/Aayush-Tyagi-18';
+export const LINKEDIN_URL = 'https://www.linkedin.com/in/aayush-tyagi-b67059286';
 
 const GithubIcon = () => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
