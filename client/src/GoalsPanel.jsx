@@ -3,7 +3,8 @@ import { useGoals } from './useStudy.js';
 import { addGoal, toggleGoal, removeGoal, goalProgress, MAX_GOAL_CHARS } from './studyState.js';
 
 // The session's goals, shared by everyone in the room.
-export default function GoalsPanel({ yarr, name = '' }) {
+// onGoalToggled(done) is called after this person ticks (true) or un-ticks (false) a goal.
+export default function GoalsPanel({ yarr, name = '', onGoalToggled }) {
   const goals = useGoals(yarr);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -43,7 +44,9 @@ export default function GoalsPanel({ yarr, name = '' }) {
           {goals.map((g) => (
             <li key={g.id} className={`goal ${g.done ? 'goal--done' : ''}`}>
               <label className="goal-main">
-                <input type="checkbox" checked={g.done} onChange={() => toggleGoal(yarr, g.id, name)} />
+                <input type="checkbox" checked={g.done} onChange={() => {
+                    if (toggleGoal(yarr, g.id, name) && onGoalToggled) onGoalToggled(!g.done);
+                  }} />
                 <span className="goal-text">{g.text}</span>
               </label>
               {g.done && g.doneBy ? <span className="goal-by">{g.doneBy}</span> : null}

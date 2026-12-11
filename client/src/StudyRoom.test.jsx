@@ -190,6 +190,37 @@ const trackBlobs = () => {
   return { made, restore: () => (globalThis.Blob = Real) };
 };
 
+describe('your progress', () => {
+  it('a study room shows a private progress card, and ticking a goal counts toward it', async () => {
+    localStorage.clear();
+    await open();
+    expect(screen.getByLabelText('Your progress')).toBeTruthy();
+    expect(screen.getByText('Goals done').previousSibling.textContent).toBe('0');
+    fireEvent.change(screen.getByLabelText('New goal'), { target: { value: 'finish chapter 4' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(screen.getByLabelText('finish chapter 4'));
+    expect(screen.getByText('Goals done').previousSibling.textContent).toBe('1');
+    expect(screen.getByText('1 day streak')).toBeTruthy(); // a goal today counts as a day studied
+    fireEvent.click(screen.getByLabelText('finish chapter 4')); // un-tick
+    expect(screen.getByText('Goals done').previousSibling.textContent).toBe('0');
+  });
+
+  it('nothing about personal stats is written to the shared room document', async () => {
+    localStorage.clear();
+    await open();
+    fireEvent.change(screen.getByLabelText('New goal'), { target: { value: 'a goal' } });
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(screen.getByLabelText('a goal'));
+    expect([...docProvider().doc.share.keys()].filter((k) => /stat|streak|progress/i.test(k))).toEqual([]);
+  });
+
+  it('coding rooms do not have it', async () => {
+    render(<Room room="abc234" user={{ name: 'J', color: '#fff' }} authSession={{ access_token: 't' }} onLeave={() => {}} />);
+    await tick();
+    expect(screen.queryByLabelText('Your progress')).toBeNull();
+  });
+});
+
 describe('ambient sound', () => {
   it('a study room has the ambient sound card, off to begin with and local to this person', async () => {
     await open();

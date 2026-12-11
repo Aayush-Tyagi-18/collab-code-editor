@@ -5,6 +5,8 @@ import AiPanel from './AiPanel.jsx';
 import FocusTimer from './FocusTimer.jsx';
 import GoalsPanel from './GoalsPanel.jsx';
 import AmbientSound from './AmbientSound.jsx';
+import StudyStats from './StudyStats.jsx';
+import { useStudyStats } from './useStudyStats.js';
 import RoomTopBar from './RoomTopBar.jsx';
 import NotesExport from './NotesExport.jsx';
 import { useRoomSession, HTTP_URL } from './useRoomSession.js';
@@ -21,6 +23,8 @@ export default function StudyRoom({ room, user, authSession, onLeave }) {
   const notes = useMemo(() => ydoc.getText('notes'), [ydoc]);
   const timer = useMemo(() => ydoc.getMap('timer'), [ydoc]);
   const goals = useMemo(() => ydoc.getArray('goals'), [ydoc]);
+  // Personal stats, kept on this device under this account.
+  const mine = useStudyStats({ userId: (authSession && authSession.user && authSession.user.id) || 'guest', timer });
 
   return (
     <div className="app app--study">
@@ -42,7 +46,8 @@ export default function StudyRoom({ room, user, authSession, onLeave }) {
         </section>
         <aside className="study-side">
           <FocusTimer ymap={timer} name={user.name} />
-          <GoalsPanel yarr={goals} name={user.name} />
+          <GoalsPanel yarr={goals} name={user.name} onGoalToggled={(done) => mine.recordGoal(done ? 1 : -1)} />
+          <StudyStats stats={mine.stats} nowMs={mine.nowMs} onReset={mine.reset} />
           <AmbientSound />
         </aside>
       </main>

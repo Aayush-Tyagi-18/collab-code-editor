@@ -73,4 +73,20 @@ describe('GoalsPanel', () => {
     act(() => void addGoal(yarr, 'from someone else', 'Sam'));
     expect(screen.getByText('from someone else')).toBeTruthy();
   });
+
+  it('tells its parent when this person ticks or un-ticks a goal (so stats can count it)', () => {
+    const yarr = new Y.Doc().getArray('goals');
+    const seen = [];
+    render(<GoalsPanel yarr={yarr} name="Ava" onGoalToggled={(done) => seen.push(done)} />);
+    add('read notes');
+    fireEvent.click(screen.getByLabelText('read notes'));
+    fireEvent.click(screen.getByLabelText('read notes'));
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('works without that callback', () => {
+    setup();
+    add('read notes');
+    expect(() => fireEvent.click(screen.getByLabelText('read notes'))).not.toThrow();
+  });
 });
