@@ -284,3 +284,22 @@ describe('study mode', () => {
     expect(seen.landing.mode).toBe('study');
   });
 });
+
+describe('project rooms', () => {
+  it('entering a project opens it as a project, in the usual coding colours', async () => {
+    await open('/', SIGNED_IN);
+    await act(async () => seen.lobby.onEnter({ room: 'pro234', kind: 'project', user }));
+    expect(seen.room.kind).toBe('project');
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(window.location.pathname).toBe('/r/pro234');
+  });
+
+  it('after leaving a project, the lobby keeps the coding colours even if the last study room was study', async () => {
+    localStorage.setItem('collab-mode', 'study');
+    await open('/', SIGNED_IN);
+    await act(async () => seen.lobby.onEnter({ room: 'pro234', kind: 'project', user }));
+    await act(async () => seen.room.onLeave());
+    expect(screen.getByTestId('lobby')).toBeTruthy();
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+  });
+});

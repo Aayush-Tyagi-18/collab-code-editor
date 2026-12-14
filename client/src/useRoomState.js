@@ -8,14 +8,25 @@ import { getRoomState } from './roomApi.js';
 //
 // getToken is a function so a refreshed login token is picked up without
 // restarting the polling.
+//
+// `denied` becomes true when the server answers 403: the person is no longer
+// allowed in this room (a project owner removed them).
 export function useRoomState({ baseUrl, getToken, room, intervalMs = 3000 }) {
   const [state, setState] = useState(null);
+  const [denied, setDenied] = useState(false);
   const alive = useRef(true);
 
   const refresh = useCallback(async () => {
     const res = await getRoomState({ baseUrl, token: getToken() }, room);
     // On a hiccup keep showing the last known state rather than flickering.
-    if (alive.current && res.ok) setState(res.data);
+    if (alive.current) {
+      if (res.ok) {
+        setState(res.data);
+        setDenied(false);
+      } else if (res.status === 403) {
+        setDenied(true);
+      }
+    }
     return res;
   }, [baseUrl, getToken, room]);
 
@@ -29,5 +40,5 @@ export function useRoomState({ baseUrl, getToken, room, intervalMs = 3000 }) {
     };
   }, [refresh, intervalMs]);
 
-  return { state, refresh };
+  return { state, refresh, denied };
 }

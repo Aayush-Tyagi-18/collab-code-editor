@@ -28,8 +28,14 @@ describe('LANGUAGES registry', () => {
       expect(typeof lang.cm, id).toBe('function');
       expect(typeof lang.template, id).toBe('string');
       // The notes in a study room start blank on purpose; programming languages start with a hello-world.
-      if (id !== 'notes') expect(lang.template.length, id).toBeGreaterThan(0);
+      if (id !== 'notes' && id !== 'brief') expect(lang.template.length, id).toBeGreaterThan(0);
     }
+  });
+
+  it('has a brief mode for a project\'s front page: wrapped lines, blank to start', () => {
+    expect(LANGUAGES.brief.template).toBe('');
+    expect(getLanguage('brief')).toBe('brief');
+    expect(Array.isArray(LANGUAGES.brief.cm())).toBe(true);
   });
 
   it('has a notes mode for study rooms, which wraps lines and is not a programming language', () => {

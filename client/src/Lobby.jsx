@@ -9,7 +9,7 @@ import {
   clearRecentRooms,
   timeAgo
 } from './roomHistory.js';
-import { createRoom, joinRoom, describeFailure } from './roomApi.js';
+import { createRoom, joinRoom, listProjects, describeFailure } from './roomApi.js';
 import WaitingRoom from './WaitingRoom.jsx';
 
 const NAME_KEY = 'collab-last-name';
@@ -49,6 +49,8 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
   const [joinError, setJoinError] = useState('');
   const [checking, setChecking] = useState(false);
   const [waiting, setWaiting] = useState(null); // { room } while knocking on a locked room
+  const [projects, setProjects] = useState([]); // the projects this account belongs to
+  const [projectDraft, setProjectDraft] = useState(null); // null, or the name being typed for a new project
   const konamiPos = useRef(0);
 
   useEffect(() => {
@@ -69,6 +71,19 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // "Your projects": not shown while an invite is being answered.
+  const token = authSession && authSession.access_token;
+  useEffect(() => {
+    if (inviteRoom || !token) return undefined;
+    let alive = true;
+    listProjects({ baseUrl: HTTP_URL, token }).then((res) => {
+      if (alive && res.ok && res.data && Array.isArray(res.data.projects)) setProjects(res.data.projects);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [inviteRoom, token]);
 
   const enterRoom = (room, { withConfetti, kind = 'code' } = {}) => {
     const trimmedName = name.trim() || `guest-${Math.floor(Math.random() * 1000)}`;
@@ -105,6 +120,23 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
       return;
     }
     enterRoom(res.data.room, { withConfetti: true, kind });
+  };
+
+  const handleCreateProject = async () => {
+    const projectName = projectDraft.trim();
+    if (!projectName) {
+      setJoinError('Give the project a name.');
+      return;
+    }
+    setJoinError('');
+    setChecking(true);
+    const res = await createRoom(ctx(), 'project', { name: projectName, ownerName: name.trim() });
+    setChecking(false);
+    if (!res.ok) {
+      setJoinError(describeFailure(res, "Couldn't create the project. Please try again."));
+      return;
+    }
+    enterRoom(res.data.room, { withConfetti: true, kind: 'project' });
   };
 
   // Every way into a room (typing a code, clicking a recent one, following an
@@ -206,6 +238,33 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
             <button className="lobby-study" onClick={() => handleCreate('study')} disabled={checking}>
               Start a study room
             </button>
+            {projectDraft === null ? (
+              <button className="lobby-project" onClick={() => setProjectDraft('')} disabled={checking}>
+                Start a project
+              </button>
+            ) : (
+              <div className="lobby-project-form">
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Project name"
+                  aria-label="Project name"
+                  value={projectDraft}
+                  maxLength={60}
+                  onChange={(e) => {
+                    setProjectDraft(e.target.value);
+                    if (joinError) setJoinError('');
+                  }}
+                  onKeyDown={(e) => e.key === 'Enter' && handleCreateProject()}
+                />
+                <button onClick={handleCreateProject} disabled={!projectDraft.trim() || checking}>
+                  {checking ? 'Creating…' : 'Create'}
+                </button>
+                <button className="lobby-link" onClick={() => { setProjectDraft(null); setJoinError(''); }}>
+                  Cancel
+                </button>
+              </div>
+            )}
 
             <div className="lobby-rule">or join one</div>
 
@@ -225,6 +284,21 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
               </button>
             </div>
             {joinError && <p className="lobby-error">{joinError}</p>}
+          </div>
+        )}
+
+        {!inviteRoom && projects.length > 0 && (
+          <div className="lobby-projects">
+            <div className="lobby-rule">your projects</div>
+            {projects.map((p) => (
+              <button key={p.room} className="lobby-project-row" onClick={() => tryEnter(p.room)} disabled={checking}>
+                <span className="lobby-project-name">{p.name}</span>
+                <span className={`role-pill role-pill--${p.role}`}>{p.role}</span>
+                <span className="lobby-project-count">
+                  {p.memberCount} {p.memberCount === 1 ? 'member' : 'members'}
+                </span>
+              </button>
+            ))}
           </div>
         )}
 

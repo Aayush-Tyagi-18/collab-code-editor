@@ -80,3 +80,37 @@ describe('useRoomState', () => {
     expect(result.current.state.locked).toBe(true);
   });
 });
+
+describe('useRoomState: being turned away', () => {
+  it('reports "denied" when the server says 403, keeps the last known state, and clears it when answers are fine again', async () => {
+    const { result } = setup();
+    await tick(0);
+    expect(result.current.denied).toBe(false);
+    fetchMock.mockResolvedValue(respond({ error: 'Not in this room.' }, false, 403));
+    await tick(3000);
+    expect(result.current.denied).toBe(true);
+    expect(result.current.state).toEqual({ isOwner: true, locked: false });
+    fetchMock.mockResolvedValue(respond({ isOwner: true, locked: false }));
+    await tick(3000);
+    expect(result.current.denied).toBe(false);
+  });
+
+  it('other failures (a server error, being offline) are not "denied"', async () => {
+    const { result } = setup();
+    await tick(0);
+    fetchMock.mockResolvedValue(respond({ error: 'x' }, false, 500));
+    await tick(3000);
+    expect(result.current.denied).toBe(false);
+    fetchMock.mockRejectedValue(new TypeError('offline'));
+    await tick(3000);
+    expect(result.current.denied).toBe(false);
+  });
+
+  it('is already denied if the very first answer is 403', async () => {
+    fetchMock.mockResolvedValue(respond({ error: 'Not in this room.' }, false, 403));
+    const { result } = setup();
+    await tick(0);
+    expect(result.current.denied).toBe(true);
+    expect(result.current.state).toBeNull();
+  });
+});

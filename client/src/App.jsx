@@ -113,8 +113,8 @@ export default function App() {
         onInviteDone={dismissInvite}
         onEnter={(session) => {
           dismissInvite(); // whichever room they went into, the invite is used up
-          const kind = session.kind === 'study' ? 'study' : 'code';
-          setMode(kind); // back in the lobby afterwards, it still looks like the last room
+          const kind = session.kind === 'study' || session.kind === 'project' ? session.kind : 'code';
+          setMode(kind === 'study' ? 'study' : 'code'); // back in the lobby afterwards, it still looks like the last room
           setRoomSession({ ...session, kind });
         }}
       />

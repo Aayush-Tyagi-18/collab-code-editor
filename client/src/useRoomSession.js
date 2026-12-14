@@ -90,7 +90,7 @@ export function useRoomSession({ room, user, authSession }) {
   // a modified browser can write anything into the document, but it can't
   // change what the server reports here.
   const getToken = useCallback(() => authSessionRef.current.access_token, []);
-  const { state: roomState, refresh } = useRoomState({ baseUrl: HTTP_URL, getToken, room });
+  const { state: roomState, refresh, denied } = useRoomState({ baseUrl: HTTP_URL, getToken, room });
   const isOwner = Boolean(roomState && roomState.isOwner);
   const chatDisabled = Boolean(roomState && roomState.chatDisabled);
 
@@ -129,6 +129,8 @@ export function useRoomSession({ room, user, authSession }) {
     chatProvider,
     getToken,
     roomState,
+    refresh,
+    removed: denied, // the server no longer lets this person into the room
     isOwner,
     chatDisabled,
     busy,

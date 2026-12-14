@@ -48,7 +48,7 @@ describe('starting a room', () => {
     await waitFor(() => expect(onEnter).toHaveBeenCalled());
     expect(onEnter.mock.calls[0][0].room).toBe('abc234');
     expect(onEnter.mock.calls[0][0].kind).toBe('code');
-    const [, opts] = fetchMock.mock.calls[0];
+    const [, opts] = fetchMock.mock.calls.find(([, o]) => o && o.method === 'POST');
     expect(opts.headers.Authorization).toBe('Bearer tok-1');
     expect(JSON.parse(opts.body)).toEqual({ kind: 'code' });
   });
@@ -60,7 +60,7 @@ describe('starting a room', () => {
     await waitFor(() => expect(onEnter).toHaveBeenCalled());
     expect(onEnter.mock.calls[0][0].room).toBe('stu234');
     expect(onEnter.mock.calls[0][0].kind).toBe('study');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ kind: 'study' });
+    expect(JSON.parse(fetchMock.mock.calls.find(([, o]) => o && o.method === 'POST')[1].body)).toEqual({ kind: 'study' });
   });
 
   it('a refused study room shows the reason and does not enter', async () => {
@@ -214,5 +214,109 @@ describe('recent rooms', () => {
     fireEvent.click(screen.getByText('old123'));
     await waitFor(() => expect(onEnter).toHaveBeenCalled());
     expect(onEnter.mock.calls[0][0].room).toBe('old123');
+  });
+});
+
+describe('projects', () => {
+  const projectName = () => screen.getByLabelText('Project name');
+  const posts = () => fetchMock.mock.calls.filter(([, o]) => o && o.method === 'POST');
+
+  it('"Start a project" asks for a name first, and does nothing until there is one', () => {
+    setup();
+    expect(screen.queryByLabelText('Project name')).toBeNull();
+    fireEvent.click(screen.getByText('Start a project'));
+    expect(projectName()).toBeTruthy();
+    expect(screen.getByText('Create').disabled).toBe(true);
+    fireEvent.change(projectName(), { target: { value: '   ' } });
+    expect(screen.getByText('Create').disabled).toBe(true);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('creates the project with its name and the person\'s own name, then enters it as a project', async () => {
+    routes['POST /rooms'] = reply(201, { room: 'pro234', kind: 'project' });
+    const { onEnter } = setup();
+    typeName('Jamie');
+    fireEvent.click(screen.getByText('Start a project'));
+    fireEvent.change(projectName(), { target: { value: '  Capstone  ' } });
+    fireEvent.click(screen.getByText('Create'));
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+    expect(onEnter.mock.calls[0][0]).toMatchObject({ room: 'pro234', kind: 'project' });
+    expect(JSON.parse(posts()[0][1].body)).toEqual({ kind: 'project', name: 'Capstone', ownerName: 'Jamie' });
+  });
+
+  it('Enter in the box creates it too, and Cancel puts the button back', async () => {
+    routes['POST /rooms'] = reply(201, { room: 'pro234' });
+    const { onEnter } = setup();
+    fireEvent.click(screen.getByText('Start a project'));
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.getByText('Start a project')).toBeTruthy();
+    fireEvent.click(screen.getByText('Start a project'));
+    fireEvent.change(projectName(), { target: { value: 'Quick' } });
+    fireEvent.keyDown(projectName(), { key: 'Enter' });
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+  });
+
+  it('pressing Enter with no name says so instead of asking the server', () => {
+    setup();
+    fireEvent.click(screen.getByText('Start a project'));
+    fireEvent.keyDown(projectName(), { key: 'Enter' });
+    expect(screen.getByText('Give the project a name.')).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('shows the server\'s reason if the project cannot be made, and stays in the lobby', async () => {
+    routes['POST /rooms'] = reply(429, { error: 'You are creating rooms too quickly. Try again later.' });
+    const { onEnter } = setup();
+    fireEvent.click(screen.getByText('Start a project'));
+    fireEvent.change(projectName(), { target: { value: 'Capstone' } });
+    fireEvent.click(screen.getByText('Create'));
+    expect(await screen.findByText(/too quickly/)).toBeTruthy();
+    expect(onEnter).not.toHaveBeenCalled();
+  });
+
+  it('lists the projects this account belongs to, with role and size, and opens one through the door', async () => {
+    routes['GET /projects'] = reply(200, {
+      projects: [
+        { room: 'pro111', name: 'Capstone', role: 'owner', memberCount: 3 },
+        { room: 'pro222', name: 'Reading group', role: 'viewer', memberCount: 1 }
+      ]
+    });
+    routes['POST /rooms/pro222/join'] = reply(200, { status: 'allowed', kind: 'project' });
+    const { onEnter } = setup();
+    expect(await screen.findByText('Capstone')).toBeTruthy();
+    expect(screen.getByText('3 members')).toBeTruthy();
+    expect(screen.getByText('1 member')).toBeTruthy();
+    expect(screen.getByText('owner')).toBeTruthy();
+    expect(screen.getByText('viewer')).toBeTruthy();
+    fireEvent.click(screen.getByText('Reading group'));
+    await waitFor(() => expect(onEnter).toHaveBeenCalled());
+    expect(onEnter.mock.calls[0][0]).toMatchObject({ room: 'pro222', kind: 'project' });
+  });
+
+  it('shows no projects heading when there are none, or when the list cannot be loaded', async () => {
+    routes['GET /projects'] = reply(200, { projects: [] });
+    setup();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/projects'))).toBe(true));
+    expect(screen.queryByText('your projects')).toBeNull();
+    cleanup();
+    routes['GET /projects'] = reply(500, { error: 'x' });
+    setup();
+    expect(screen.getByText('Start a coding room')).toBeTruthy();
+  });
+
+  it('a project you were removed from comes back as "denied" when you open it', async () => {
+    routes['GET /projects'] = reply(200, { projects: [{ room: 'pro111', name: 'Capstone', role: 'editor', memberCount: 2 }] });
+    routes['POST /rooms/pro111/join'] = reply(200, { status: 'denied' });
+    const { onEnter } = setup();
+    fireEvent.click(await screen.findByText('Capstone'));
+    expect(await screen.findByText(/declined/)).toBeTruthy();
+    expect(onEnter).not.toHaveBeenCalled();
+  });
+
+  it('while an invite is being answered the projects are neither loaded nor shown', async () => {
+    render(<Lobby onEnter={() => {}} onInviteDone={() => {}} authSession={session} inviteRoom="abc234" />);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/projects'))).toBe(false);
+    expect(screen.queryByText('Start a project')).toBeNull();
   });
 });

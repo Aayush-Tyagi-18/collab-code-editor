@@ -20,7 +20,12 @@ export default function RoomTopBar({ kind = 'code', room, user, authSession, onL
         ← Lobby
       </button>
       <div className="brand">collab</div>
-      {kind === 'study' && <span className="kind-pill">study</span>}
+      {(kind === 'study' || kind === 'project') && <span className="kind-pill">{kind}</span>}
+      {kind === 'project' && roomState && roomState.name && (
+        <span className="project-title" title={roomState.name}>
+          {roomState.name}
+        </span>
+      )}
       <div className="room-info">
         room <code>{room}</code>
       </div>

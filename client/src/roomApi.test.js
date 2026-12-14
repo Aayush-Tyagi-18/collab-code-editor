@@ -6,7 +6,11 @@ import {
   getRoomState,
   updateSettings,
   decideRequest,
-  describeFailure
+  describeFailure,
+  listProjects,
+  setMemberRole,
+  removeMember,
+  unblockMember
 } from './roomApi.js';
 
 const ctx = { baseUrl: 'http://server', token: 'tok-123' };
@@ -116,5 +120,43 @@ describe('describeFailure', () => {
   it('falls back to a generic message', () => {
     expect(describeFailure({ status: 500, data: null })).toMatch(/try again/i);
     expect(describeFailure({ status: 500, data: null }, 'Custom fallback')).toBe('Custom fallback');
+  });
+});
+
+describe('projects', () => {
+  it('createRoom can make a project, sending the name and the owner\'s own name along with the kind', async () => {
+    await createRoom(ctx, 'project', { name: 'Capstone', ownerName: 'Jamie' });
+    const [url, opts] = lastCall();
+    expect(url).toBe('http://server/rooms');
+    expect(JSON.parse(opts.body)).toEqual({ kind: 'project', name: 'Capstone', ownerName: 'Jamie' });
+  });
+
+  it('the extras can never override the kind', async () => {
+    await createRoom(ctx, 'study', { name: 'x' });
+    expect(JSON.parse(lastCall()[1].body).kind).toBe('study');
+  });
+
+  it('listProjects is a GET of /projects with the login in a header', async () => {
+    await listProjects(ctx);
+    const [url, opts] = lastCall();
+    expect(url).toBe('http://server/projects');
+    expect(opts.method).toBe('GET');
+    expect(opts.headers.Authorization).toBe('Bearer tok-123');
+  });
+
+  it('role, remove and unblock go to the right member', async () => {
+    await setMemberRole(ctx, 'abc123', 'u-1', 'viewer');
+    expect(lastCall()[0]).toBe('http://server/rooms/abc123/members/u-1/role');
+    expect(JSON.parse(lastCall()[1].body)).toEqual({ role: 'viewer' });
+    await removeMember(ctx, 'abc123', 'u-1');
+    expect(lastCall()[0]).toBe('http://server/rooms/abc123/members/u-1/remove');
+    expect(lastCall()[1].method).toBe('POST');
+    await unblockMember(ctx, 'abc123', 'u-1');
+    expect(lastCall()[0]).toBe('http://server/rooms/abc123/members/u-1/unblock');
+  });
+
+  it('odd characters in an id are encoded', async () => {
+    await removeMember(ctx, 'abc123', 'a/b c');
+    expect(lastCall()[0]).toBe('http://server/rooms/abc123/members/a%2Fb%20c/remove');
   });
 });

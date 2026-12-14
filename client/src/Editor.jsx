@@ -47,12 +47,18 @@ const syntax = HighlightStyle.define([
 // synced through Yjs's CRDT (yCollab). The language extension lives in a
 // Compartment so switching JS <-> Python swaps highlighting live without
 // recreating the editor or losing the collaborative binding.
-export default function Editor({ ytext, awareness, language }) {
+// A read-only editor still shows everyone's changes and cursors; it just can't be typed in.
+const readOnlyExt = (r) => [EditorState.readOnly.of(r), EditorView.editable.of(!r)];
+
+export default function Editor({ ytext, awareness, language, readOnly = false }) {
   const containerRef = useRef(null);
   const viewRef = useRef(null);
   const langCompartment = useRef(new Compartment());
   const languageRef = useRef(language);
   languageRef.current = language;
+  const readOnlyCompartment = useRef(new Compartment());
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -64,6 +70,7 @@ export default function Editor({ ytext, awareness, language }) {
       extensions: [
         keymap.of(defaultKeymap),
         langCompartment.current.of(LANGUAGES[getLanguage(languageRef.current)].cm()),
+        readOnlyCompartment.current.of(readOnlyExt(readOnlyRef.current)),
         chrome,
         syntaxHighlighting(syntax),
         yCollab(ytext, awareness, { undoManager })
@@ -75,6 +82,12 @@ export default function Editor({ ytext, awareness, language }) {
 
     return () => view.destroy();
   }, [ytext, awareness]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: readOnlyCompartment.current.reconfigure(readOnlyExt(readOnly))
+    });
+  }, [readOnly]);
 
   useEffect(() => {
     viewRef.current?.dispatch({

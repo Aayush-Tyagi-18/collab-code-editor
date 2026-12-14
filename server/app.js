@@ -7,7 +7,8 @@ const { setupWSConnection, setPersistence, getYDoc } = require('y-websocket/bin/
 const { LeveldbPersistence } = require('y-leveldb');
 const { createUserLookup } = require('./verifyToken');
 const { getTurnIceServers } = require('./turnCredentials');
-const { createRoomStore, decideAccess } = require('./roomStore');
+const { createRoomStore, decideAccess, roleOf, listPeople, listBlocked } = require('./roomStore');
+const { createProjectIndex } = require('./projectIndex');
 const { createRateLimiter } = require('./rateLimit');
 const { createAiRoutes } = require('./aiRoutes');
 
@@ -15,7 +16,8 @@ const ROOM_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // Chat lives in its own document ("<room>~chat") so the server can make it
 // read-only as a whole without having to understand what a Yjs update contains.
 const CHAT_SUFFIX = '~chat';
-const ROOM_KINDS = ['code', 'study'];
+const ROOM_KINDS = ['code', 'study', 'project'];
+const PROJECT_NAME_MAX = 60;
 const CODE_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'; // no ambiguous chars (0/1/l/o)
 
 function sendJson(res, status, body) {
@@ -82,15 +84,19 @@ function isDocumentWrite(data) {
   }
 }
 
-// Drops document writes from non-owners while chat is turned off. Reads the
-// live settings object on every message, so toggling takes effect on
-// connections that are already open, not just new ones.
-function guardChatWrites(ws, settings, userId) {
+// Drops document writes that a person is not allowed to make, and reads the live
+// settings object on every message, so a change (chat switched off, a role
+// changed) takes effect on connections that are already open, not just new ones.
+//   chat document:      guests may not write while chat is off (the owner always may)
+//   a project's main document: viewers may read but never write
+function guardWrites(ws, settings, userId, isChat) {
   const originalOn = ws.on.bind(ws);
   ws.on = (event, listener) => {
     if (event !== 'message') return originalOn(event, listener);
     return originalOn('message', (data, isBinary) => {
-      const restricted = settings.chatDisabled && userId !== settings.ownerId;
+      const restricted = isChat
+        ? settings.chatDisabled && userId !== settings.ownerId
+        : roleOf(settings, userId) === 'viewer';
       if (restricted && isDocumentWrite(data)) return;
       listener(data, isBinary);
     });
@@ -135,6 +141,7 @@ function createApp({
     now
   });
   const mayCreateRoom = createRateLimiter({ ...roomCreateLimit, now });
+  const index = createProjectIndex({ ldb });
   const ai = createAiRoutes({ llm, now, ...aiOptions });
 
   // y-websocket starts loading a room's saved contents the first time it is
@@ -196,13 +203,55 @@ function createApp({
 
   function statePayload(settings, userId) {
     const isOwner = settings.ownerId === userId;
-    return {
+    const payload = {
       legacy: false,
       isOwner,
       locked: settings.locked,
       chatDisabled: settings.chatDisabled,
       kind: settings.kind
     };
+    if (settings.kind === 'project') {
+      payload.name = settings.name;
+      payload.role = roleOf(settings, userId);
+      payload.joinRole = settings.joinRole;
+      payload.createdAt = settings.createdAt;
+      payload.members = listPeople(settings, userId);
+      if (isOwner) payload.blocked = listBlocked(settings);
+    }
+    return payload;
+  }
+
+  // A project member who has been removed may not come back (until the owner allows it).
+  const isBlocked = (settings, userId) =>
+    Boolean(settings && settings.kind === 'project' && settings.ownerId !== userId && settings.blocked.includes(userId));
+
+  // Adds the person to the room, and in a project also to their "Your projects" list.
+  async function recordMember(room, settings, userId, profile) {
+    const added = await rooms.addMember(room, userId, profile);
+    if (added && settings.kind === 'project') await index.add(userId, room);
+  }
+
+  // Open connections to projects, so removing someone can close theirs at once.
+  const open = new Map(); // room -> Set<{ ws, userId }>
+  function trackSocket(room, userId, ws) {
+    let set = open.get(room);
+    if (!set) open.set(room, (set = new Set()));
+    const entry = { ws, userId };
+    set.add(entry);
+    ws.on('close', () => {
+      set.delete(entry);
+      if (set.size === 0) open.delete(room);
+    });
+  }
+  function closeUser(room, userId) {
+    for (const entry of [...(open.get(room) || [])]) {
+      if (entry.userId !== userId) continue;
+      try {
+        entry.ws.close(4003, 'removed');
+      } catch {
+        /* already closing */
+      }
+    }
   }
 
   // ---- room endpoints: /rooms, /rooms/:room/{join,access,state,settings},
@@ -224,24 +273,39 @@ function createApp({
       }
       // No body (older clients) means a coding room.
       const kind = createBody.kind === undefined ? 'code' : createBody.kind;
-      if (!ROOM_KINDS.includes(kind)) return sendJson(res, 400, { error: 'kind must be "code" or "study".' });
+      if (!ROOM_KINDS.includes(kind)) {
+        return sendJson(res, 400, { error: 'kind must be "code", "study" or "project".' });
+      }
+      let extra = {};
+      if (kind === 'project') {
+        const name = typeof createBody.name === 'string' ? createBody.name.replace(/\s+/g, ' ').trim() : '';
+        if (!name || name.length > PROJECT_NAME_MAX) {
+          return sendJson(res, 400, { error: `Give the project a name (up to ${PROJECT_NAME_MAX} characters).` });
+        }
+        extra = {
+          name,
+          ownerName: typeof createBody.ownerName === 'string' ? createBody.ownerName : '',
+          ownerEmail: user.email
+        };
+      }
       if (!mayCreateRoom(user.id)) {
         return sendJson(res, 429, { error: 'You are creating rooms too quickly. Try again later.' });
       }
       for (let attempt = 0; attempt < 5; attempt++) {
         const room = generateRoomCode();
         if (await rooms.getSettings(room)) continue;
-        await rooms.createRoom(room, user.id, kind);
-        return sendJson(res, 201, { room });
+        await rooms.createRoom(room, user.id, kind, extra);
+        if (kind === 'project') await index.add(user.id, room);
+        return sendJson(res, 201, { room, kind });
       }
       return sendJson(res, 500, { error: 'Could not allocate a room code.' });
     }
 
     const match = url.pathname.match(
-      /^\/rooms\/([^/]+)(?:\/(join|access|state|settings|ai)|\/requests\/([^/]+)\/(admit|deny))?$/
+      /^\/rooms\/([^/]+)(?:\/(join|access|state|settings|ai)|\/requests\/([^/]+)\/(admit|deny)|\/members\/([^/]+)\/(role|remove|unblock))?$/
     );
     if (!match) return sendJson(res, 404, { error: 'Not found.' });
-    const [, room, action, targetId, decision] = match;
+    const [, room, action, targetId, decision, memberId, memberAction] = match;
     if (!ROOM_RE.test(room)) return sendJson(res, 400, { error: 'Invalid room code.' });
 
     const settings = await rooms.getSettings(room);
@@ -258,8 +322,10 @@ function createApp({
         // (left open so it keeps working) or no room at all.
         return sendJson(res, 200, { status: (await roomHasContent(room)) ? 'allowed' : 'not-found' });
       }
+      if (isBlocked(settings, user.id)) return sendJson(res, 200, { status: 'denied' });
       if (decideAccess(settings, user.id) === 'allowed') {
-        await rooms.addMember(room, user.id); // so they can still get back in once it's locked
+        // so they can still get back in once it's locked
+        await recordMember(room, settings, user.id, { name: body.name, email: user.email });
         return sendJson(res, 200, { status: 'allowed', kind: settings.kind });
       }
       const status = rooms.requestEntry(room, { userId: user.id, name: body.name, email: user.email });
@@ -282,6 +348,7 @@ function createApp({
       if (!settings) {
         return sendJson(res, 200, { status: (await roomHasContent(room)) ? 'allowed' : 'not-found' });
       }
+      if (isBlocked(settings, user.id)) return sendJson(res, 200, { status: 'denied' });
       if (decideAccess(settings, user.id) === 'allowed') {
         return sendJson(res, 200, { status: 'allowed', kind: settings.kind });
       }
@@ -327,6 +394,15 @@ function createApp({
           return sendJson(res, 400, { error: `${key} must be true or false.` });
         }
       }
+      if ('name' in body || 'joinRole' in body) {
+        if (settings.kind !== 'project') return sendJson(res, 400, { error: 'Only projects have those settings.' });
+        if ('name' in body && (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > PROJECT_NAME_MAX)) {
+          return sendJson(res, 400, { error: `name must be 1 to ${PROJECT_NAME_MAX} characters.` });
+        }
+        if ('joinRole' in body && body.joinRole !== 'editor' && body.joinRole !== 'viewer') {
+          return sendJson(res, 400, { error: 'joinRole must be "editor" or "viewer".' });
+        }
+      }
       await rooms.setFlags(room, body);
       const payload = statePayload(settings, user.id);
       payload.requests = rooms.listRequests(room);
@@ -336,9 +412,46 @@ function createApp({
     if (decision && req.method === 'POST') {
       if (refuseUnlessOwner()) return;
       if (!ROOM_RE.test(targetId)) return sendJson(res, 400, { error: 'Invalid user.' });
-      const ok = decision === 'admit' ? await rooms.admit(room, targetId) : rooms.deny(room, targetId);
-      if (!ok) return sendJson(res, 404, { error: 'No such pending request.' });
+      if (decision === 'admit') {
+        if (!(await rooms.admit(room, targetId))) return sendJson(res, 404, { error: 'No such pending request.' });
+        if (settings.kind === 'project') await index.add(targetId, room);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (!rooms.deny(room, targetId)) return sendJson(res, 404, { error: 'No such pending request.' });
       return sendJson(res, 200, { ok: true });
+    }
+
+    // Project roles: change someone's role, remove them (and block them from coming
+    // back), or let a removed person back in.
+    if (memberAction && req.method === 'POST') {
+      if (refuseUnlessOwner()) return;
+      if (settings.kind !== 'project') return sendJson(res, 400, { error: 'Only projects have members with roles.' });
+      if (!ROOM_RE.test(memberId)) return sendJson(res, 400, { error: 'Invalid user.' });
+      let ok;
+      if (memberAction === 'role') {
+        let body;
+        try {
+          body = await readJson(req);
+        } catch {
+          return sendJson(res, 400, { error: 'Invalid request body.' });
+        }
+        if (body.role !== 'editor' && body.role !== 'viewer') {
+          return sendJson(res, 400, { error: 'role must be "editor" or "viewer".' });
+        }
+        ok = await rooms.setRole(room, memberId, body.role);
+      } else if (memberAction === 'remove') {
+        ok = await rooms.removeMember(room, memberId);
+        if (ok) {
+          await index.remove(memberId, room);
+          closeUser(room, memberId);
+        }
+      } else {
+        ok = await rooms.unblock(room, memberId);
+      }
+      if (!ok) return sendJson(res, 404, { error: 'No such member.' });
+      const payload = statePayload(settings, user.id);
+      payload.requests = rooms.listRequests(room);
+      return sendJson(res, 200, payload);
     }
 
     return sendJson(res, 405, { error: 'Method not allowed.' });
@@ -363,6 +476,21 @@ function createApp({
         const authed = await getUser(bearerToken(req, url));
         if (!authed) return sendJson(res, 401, { error: 'Sign in required.' });
         return sendJson(res, 200, ai.status());
+      }
+
+      // The projects this account belongs to, for the lobby's "Your projects" list.
+      if (url.pathname === '/projects') {
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed.' });
+        const me = await getUser(bearerToken(req, url));
+        if (!me) return sendJson(res, 401, { error: 'Sign in required.' });
+        const projects = [];
+        for (const code of await index.list(me.id)) {
+          const s = await rooms.getSettings(code);
+          if (!s || s.kind !== 'project') continue;
+          if (s.ownerId !== me.id && !s.members.includes(me.id)) continue;
+          projects.push({ room: code, name: s.name, role: roleOf(s, me.id), memberCount: 1 + s.members.length });
+        }
+        return sendJson(res, 200, { projects });
       }
 
       if (url.pathname === '/rooms' || url.pathname.startsWith('/rooms/')) {
@@ -423,7 +551,7 @@ function createApp({
       if (decideAccess(settings, user.id) !== 'allowed') return rejectUpgrade(socket, 403, 'Forbidden');
       // Connected directly while the room was open: count them as a member
       // so locking the room later doesn't lock them out.
-      if (settings) await rooms.addMember(parsed.room, user.id);
+      if (settings) await recordMember(parsed.room, settings, user.id, { email: user.email });
 
       // Hold the connection at the door until the room's saved contents are
       // in memory, so the first thing a client is synced is the real room.
@@ -431,7 +559,8 @@ function createApp({
       if (socket.destroyed) return; // they gave up while we were loading
 
       wss.handleUpgrade(req, socket, head, (ws) => {
-        if (parsed.isChat && settings) guardChatWrites(ws, settings, user.id);
+        if (settings && settings.kind === 'project') trackSocket(parsed.room, user.id, ws);
+        if (settings && (parsed.isChat || settings.kind === 'project')) guardWrites(ws, settings, user.id, parsed.isChat);
         wss.emit('connection', ws, req);
       });
     } catch {

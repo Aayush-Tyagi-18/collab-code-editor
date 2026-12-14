@@ -7,6 +7,7 @@ import FileTree from './FileTree.jsx';
 import Tour from './Tour.jsx';
 import RoomTopBar from './RoomTopBar.jsx';
 import StudyRoom from './StudyRoom.jsx';
+import ProjectRoom from './ProjectRoom.jsx';
 import { useRoomSession, HTTP_URL } from './useRoomSession.js';
 import { useProject } from './useProject.js';
 import { getRunPayload, listFiles } from './projectFiles.js';
@@ -206,5 +207,7 @@ function CodeRoom({ room, user, authSession, onLeave }) {
 // `kind` comes from the server's door ('code' | 'study'); anything else is a
 // coding room, which is also what rooms from before study rooms existed are.
 export default function Room({ kind = 'code', ...props }) {
-  return kind === 'study' ? <StudyRoom {...props} /> : <CodeRoom {...props} />;
+  if (kind === 'study') return <StudyRoom {...props} />;
+  if (kind === 'project') return <ProjectRoom {...props} />;
+  return <CodeRoom {...props} />;
 }

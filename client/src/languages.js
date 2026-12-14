@@ -27,6 +27,15 @@ export const LANGUAGES = {
       placeholder('Type your notes here. Everyone in the room can edit, and Bit can quiz you from them.')
     ],
     template: ''
+  },
+  // A project's brief: the page that explains what the project is.
+  brief: {
+    label: 'Brief',
+    cm: () => [
+      EditorView.lineWrapping,
+      placeholder('Describe the project: what you are building, the goals, and how to get started.')
+    ],
+    template: ''
   }
 };
 
