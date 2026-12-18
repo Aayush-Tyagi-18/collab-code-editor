@@ -86,6 +86,11 @@ describe('starting a room', () => {
     expect(await screen.findByText(/reach the server/i)).toBeTruthy();
     expect(onEnter).not.toHaveBeenCalled();
   });
+
+  it('no longer has a "Start a project" button in the card (projects live in the dropdown)', () => {
+    setup();
+    expect(screen.queryByText('Start a project')).toBeNull();
+  });
 });
 
 describe('joining with a code', () => {
@@ -217,14 +222,39 @@ describe('recent rooms', () => {
   });
 });
 
-describe('projects', () => {
+describe('the Projects dropdown (top right)', () => {
+  const menuButton = () => screen.getByRole('button', { name: 'Projects' });
+  const openMenu = () => fireEvent.click(menuButton());
+  const newProject = () => fireEvent.click(screen.getByText('+ New project'));
   const projectName = () => screen.getByLabelText('Project name');
   const posts = () => fetchMock.mock.calls.filter(([, o]) => o && o.method === 'POST');
 
-  it('"Start a project" asks for a name first, and does nothing until there is one', () => {
+  it('is a Projects button, closed to begin with, and it opens and closes the menu', () => {
     setup();
+    expect(menuButton().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('group', { name: 'Projects' })).toBeNull();
+    openMenu();
+    expect(menuButton().getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Projects' })).toBeTruthy();
+    openMenu();
+    expect(screen.queryByRole('group', { name: 'Projects' })).toBeNull();
+  });
+
+  it('closes on Escape and on a click elsewhere', () => {
+    setup();
+    openMenu();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Projects' })).toBeNull();
+    openMenu();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('group', { name: 'Projects' })).toBeNull();
+  });
+
+  it('"New project" asks for a name first, and Create does nothing until there is one', () => {
+    setup();
+    openMenu();
     expect(screen.queryByLabelText('Project name')).toBeNull();
-    fireEvent.click(screen.getByText('Start a project'));
+    newProject();
     expect(projectName()).toBeTruthy();
     expect(screen.getByText('Create').disabled).toBe(true);
     fireEvent.change(projectName(), { target: { value: '   ' } });
@@ -236,7 +266,8 @@ describe('projects', () => {
     routes['POST /rooms'] = reply(201, { room: 'pro234', kind: 'project' });
     const { onEnter } = setup();
     typeName('Jamie');
-    fireEvent.click(screen.getByText('Start a project'));
+    openMenu();
+    newProject();
     fireEvent.change(projectName(), { target: { value: '  Capstone  ' } });
     fireEvent.click(screen.getByText('Create'));
     await waitFor(() => expect(onEnter).toHaveBeenCalled());
@@ -244,33 +275,39 @@ describe('projects', () => {
     expect(JSON.parse(posts()[0][1].body)).toEqual({ kind: 'project', name: 'Capstone', ownerName: 'Jamie' });
   });
 
-  it('Enter in the box creates it too, and Cancel puts the button back', async () => {
+  it('Enter in the box creates it too, and Cancel puts the "New project" button back', async () => {
     routes['POST /rooms'] = reply(201, { room: 'pro234' });
     const { onEnter } = setup();
-    fireEvent.click(screen.getByText('Start a project'));
+    openMenu();
+    newProject();
     fireEvent.click(screen.getByText('Cancel'));
-    expect(screen.getByText('Start a project')).toBeTruthy();
-    fireEvent.click(screen.getByText('Start a project'));
+    expect(screen.getByText('+ New project')).toBeTruthy();
+    newProject();
     fireEvent.change(projectName(), { target: { value: 'Quick' } });
     fireEvent.keyDown(projectName(), { key: 'Enter' });
     await waitFor(() => expect(onEnter).toHaveBeenCalled());
   });
 
-  it('pressing Enter with no name says so instead of asking the server', () => {
+  it('pressing Enter with no name says so inside the menu, instead of asking the server', () => {
     setup();
-    fireEvent.click(screen.getByText('Start a project'));
+    openMenu();
+    newProject();
     fireEvent.keyDown(projectName(), { key: 'Enter' });
-    expect(screen.getByText('Give the project a name.')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('Give the project a name.');
     expect(posts()).toHaveLength(0);
+    fireEvent.change(projectName(), { target: { value: 'x' } }); // typing clears it
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows the server\'s reason if the project cannot be made, and stays in the lobby', async () => {
+  it('shows the server\'s reason in the menu if the project cannot be made, and stays in the lobby', async () => {
     routes['POST /rooms'] = reply(429, { error: 'You are creating rooms too quickly. Try again later.' });
     const { onEnter } = setup();
-    fireEvent.click(screen.getByText('Start a project'));
+    openMenu();
+    newProject();
     fireEvent.change(projectName(), { target: { value: 'Capstone' } });
     fireEvent.click(screen.getByText('Create'));
     expect(await screen.findByText(/too quickly/)).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Projects' })).toBeTruthy(); // still open, so it can be retried
     expect(onEnter).not.toHaveBeenCalled();
   });
 
@@ -283,7 +320,10 @@ describe('projects', () => {
     });
     routes['POST /rooms/pro222/join'] = reply(200, { status: 'allowed', kind: 'project' });
     const { onEnter } = setup();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/projects'))).toBe(true));
+    openMenu();
     expect(await screen.findByText('Capstone')).toBeTruthy();
+    expect(screen.getByText('Your projects')).toBeTruthy();
     expect(screen.getByText('3 members')).toBeTruthy();
     expect(screen.getByText('1 member')).toBeTruthy();
     expect(screen.getByText('owner')).toBeTruthy();
@@ -291,32 +331,38 @@ describe('projects', () => {
     fireEvent.click(screen.getByText('Reading group'));
     await waitFor(() => expect(onEnter).toHaveBeenCalled());
     expect(onEnter.mock.calls[0][0]).toMatchObject({ room: 'pro222', kind: 'project' });
+    expect(screen.queryByRole('group', { name: 'Projects' })).toBeNull(); // the menu closed
   });
 
-  it('shows no projects heading when there are none, or when the list cannot be loaded', async () => {
+  it('says there are no projects yet when the list is empty or cannot be loaded, and can still create one', async () => {
     routes['GET /projects'] = reply(200, { projects: [] });
     setup();
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/projects'))).toBe(true));
-    expect(screen.queryByText('your projects')).toBeNull();
+    openMenu();
+    expect(screen.getByText('No projects yet.')).toBeTruthy();
+    expect(screen.queryByText('Your projects')).toBeNull();
     cleanup();
     routes['GET /projects'] = reply(500, { error: 'x' });
     setup();
-    expect(screen.getByText('Start a coding room')).toBeTruthy();
+    openMenu();
+    expect(screen.getByText('No projects yet.')).toBeTruthy();
+    expect(screen.getByText('+ New project')).toBeTruthy();
   });
 
-  it('a project you were removed from comes back as "denied" when you open it', async () => {
+  it('a project you were removed from comes back as "declined" (shown in the card) when you open it', async () => {
     routes['GET /projects'] = reply(200, { projects: [{ room: 'pro111', name: 'Capstone', role: 'editor', memberCount: 2 }] });
     routes['POST /rooms/pro111/join'] = reply(200, { status: 'denied' });
     const { onEnter } = setup();
+    openMenu();
     fireEvent.click(await screen.findByText('Capstone'));
     expect(await screen.findByText(/declined/)).toBeTruthy();
     expect(onEnter).not.toHaveBeenCalled();
   });
 
-  it('while an invite is being answered the projects are neither loaded nor shown', async () => {
+  it('while an invite is being answered there is no dropdown, and projects are not loaded', async () => {
     render(<Lobby onEnter={() => {}} onInviteDone={() => {}} authSession={session} inviteRoom="abc234" />);
     await new Promise((r) => setTimeout(r, 30));
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/projects'))).toBe(false);
-    expect(screen.queryByText('Start a project')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Projects' })).toBeNull();
   });
 });

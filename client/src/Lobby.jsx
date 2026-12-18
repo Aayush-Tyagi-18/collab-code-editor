@@ -50,8 +50,11 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
   const [checking, setChecking] = useState(false);
   const [waiting, setWaiting] = useState(null); // { room } while knocking on a locked room
   const [projects, setProjects] = useState([]); // the projects this account belongs to
+  const [menuOpen, setMenuOpen] = useState(false); // the Projects dropdown, top right
   const [projectDraft, setProjectDraft] = useState(null); // null, or the name being typed for a new project
+  const [projectError, setProjectError] = useState('');
   const konamiPos = useRef(0);
+  const menuBox = useRef(null);
 
   useEffect(() => {
     setRecentRooms(loadRecentRooms());
@@ -72,7 +75,7 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // "Your projects": not shown while an invite is being answered.
+  // "Your projects": not loaded while an invite is being answered.
   const token = authSession && authSession.access_token;
   useEffect(() => {
     if (inviteRoom || !token) return undefined;
@@ -84,6 +87,25 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
       alive = false;
     };
   }, [inviteRoom, token]);
+
+  const closeMenu = () => {
+    setMenuOpen(false);
+    setProjectDraft(null);
+    setProjectError('');
+  };
+
+  // The dropdown closes on Escape or a click anywhere else.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKey = (e) => e.key === 'Escape' && closeMenu();
+    const onDown = (e) => menuBox.current && !menuBox.current.contains(e.target) && closeMenu();
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [menuOpen]);
 
   const enterRoom = (room, { withConfetti, kind = 'code' } = {}) => {
     const trimmedName = name.trim() || `guest-${Math.floor(Math.random() * 1000)}`;
@@ -123,25 +145,25 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
   };
 
   const handleCreateProject = async () => {
-    const projectName = projectDraft.trim();
+    const projectName = (projectDraft || '').trim();
     if (!projectName) {
-      setJoinError('Give the project a name.');
+      setProjectError('Give the project a name.');
       return;
     }
-    setJoinError('');
+    setProjectError('');
     setChecking(true);
     const res = await createRoom(ctx(), 'project', { name: projectName, ownerName: name.trim() });
     setChecking(false);
     if (!res.ok) {
-      setJoinError(describeFailure(res, "Couldn't create the project. Please try again."));
+      setProjectError(describeFailure(res, "Couldn't create the project. Please try again."));
       return;
     }
     enterRoom(res.data.room, { withConfetti: true, kind: 'project' });
   };
 
   // Every way into a room (typing a code, clicking a recent one, following an
-  // invite link) goes through the server's door: open -> in, locked -> wait
-  // to be let in.
+  // invite link, opening a project) goes through the server's door: open -> in,
+  // locked -> wait to be let in.
   const tryEnter = async (room) => {
     setJoinError('');
     setChecking(true);
@@ -164,6 +186,11 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
       default: // 'not-found'
         setJoinError("That room doesn't exist yet — check the code, or start a new one.");
     }
+  };
+
+  const openProject = (room) => {
+    closeMenu();
+    tryEnter(room);
   };
 
   const handleJoin = () => {
@@ -189,6 +216,102 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
 
   return (
     <div className={`lobby ${egg ? 'lobby--egg' : ''}`}>
+      {!inviteRoom && (
+        <div className="projects-dd" ref={menuBox}>
+          <button
+            type="button"
+            className={`projects-dd-btn ${menuOpen ? 'projects-dd-btn--open' : ''}`}
+            aria-haspopup="true"
+            aria-expanded={menuOpen}
+            onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
+          >
+            Projects
+            <span className="projects-dd-caret" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+
+          {menuOpen && (
+            <div className="projects-menu" role="group" aria-label="Projects">
+              {projects.length > 0 ? (
+                <>
+                  <div className="projects-menu-title">Your projects</div>
+                  <div className="projects-menu-list">
+                    {projects.map((p) => (
+                      <button
+                        key={p.room}
+                        type="button"
+                        className="projects-menu-row"
+                        onClick={() => openProject(p.room)}
+                        disabled={checking}
+                      >
+                        <span className="projects-menu-name">{p.name}</span>
+                        <span className={`role-pill role-pill--${p.role}`}>{p.role}</span>
+                        <span className="projects-menu-count">
+                          {p.memberCount} {p.memberCount === 1 ? 'member' : 'members'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="projects-menu-empty">No projects yet.</p>
+              )}
+
+              <div className="projects-menu-new">
+                {projectDraft === null ? (
+                  <button
+                    type="button"
+                    className="projects-new-btn"
+                    onClick={() => {
+                      setProjectError('');
+                      setProjectDraft('');
+                    }}
+                    disabled={checking}
+                  >
+                    + New project
+                  </button>
+                ) : (
+                  <div className="projects-new-form">
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="Project name"
+                      aria-label="Project name"
+                      value={projectDraft}
+                      maxLength={60}
+                      onChange={(e) => {
+                        setProjectDraft(e.target.value);
+                        if (projectError) setProjectError('');
+                      }}
+                      onKeyDown={(e) => e.key === 'Enter' && handleCreateProject()}
+                    />
+                    <button type="button" onClick={handleCreateProject} disabled={!projectDraft.trim() || checking}>
+                      {checking ? 'Creating…' : 'Create'}
+                    </button>
+                    <button
+                      type="button"
+                      className="lobby-link"
+                      onClick={() => {
+                        setProjectDraft(null);
+                        setProjectError('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                {projectError && (
+                  <p className="projects-menu-error" role="alert">
+                    {projectError}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="lobby-card">
         {authSession && (
           <div className="lobby-account-bar">
@@ -238,33 +361,6 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
             <button className="lobby-study" onClick={() => handleCreate('study')} disabled={checking}>
               Start a study room
             </button>
-            {projectDraft === null ? (
-              <button className="lobby-project" onClick={() => setProjectDraft('')} disabled={checking}>
-                Start a project
-              </button>
-            ) : (
-              <div className="lobby-project-form">
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="Project name"
-                  aria-label="Project name"
-                  value={projectDraft}
-                  maxLength={60}
-                  onChange={(e) => {
-                    setProjectDraft(e.target.value);
-                    if (joinError) setJoinError('');
-                  }}
-                  onKeyDown={(e) => e.key === 'Enter' && handleCreateProject()}
-                />
-                <button onClick={handleCreateProject} disabled={!projectDraft.trim() || checking}>
-                  {checking ? 'Creating…' : 'Create'}
-                </button>
-                <button className="lobby-link" onClick={() => { setProjectDraft(null); setJoinError(''); }}>
-                  Cancel
-                </button>
-              </div>
-            )}
 
             <div className="lobby-rule">or join one</div>
 
@@ -284,21 +380,6 @@ export default function Lobby({ onEnter, authSession, inviteRoom = null, onInvit
               </button>
             </div>
             {joinError && <p className="lobby-error">{joinError}</p>}
-          </div>
-        )}
-
-        {!inviteRoom && projects.length > 0 && (
-          <div className="lobby-projects">
-            <div className="lobby-rule">your projects</div>
-            {projects.map((p) => (
-              <button key={p.room} className="lobby-project-row" onClick={() => tryEnter(p.room)} disabled={checking}>
-                <span className="lobby-project-name">{p.name}</span>
-                <span className={`role-pill role-pill--${p.role}`}>{p.role}</span>
-                <span className="lobby-project-count">
-                  {p.memberCount} {p.memberCount === 1 ? 'member' : 'members'}
-                </span>
-              </button>
-            ))}
           </div>
         )}
 
